@@ -1,0 +1,4 @@
+set -eu
+lua5.1 tests/check-draft-defaults.lua .
+lua5.1 tests/check-standalone-panel.lua .
+lua5.1 tests/check-outgoing-engine.lua .

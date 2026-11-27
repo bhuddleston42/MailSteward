@@ -1,0 +1,151 @@
+local f=assert(io.open((arg[1] or ".").."/Panel.lua","r"))
+PANEL=f:read("*a");f:close()
+-- Exercise the real panel with a simulated Daylight send tab. The sender is a recorder.
+local noop = function() end
+local widgets = {}
+local function widget(parent)
+    local w = {parent = parent, visible = true, enabled = true, scripts = {}, value = ""}
+    widgets[#widgets+1] = w
+    function w:IsVisible() return self.visible and (not self.parent or self.parent:IsVisible()) end
+    function w:IsShown() return self.visible end
+    function w:SetScript(k, fn) self.scripts[k] = fn end
+    function w:HookScript(k, fn)
+        local prior = self.scripts[k]
+        self.scripts[k] = function(...) if prior then prior(...) end; fn(...) end
+    end
+    function w:SetShown(flag)
+        if self.visible == flag then return end
+        self.visible = flag
+        local fn = self.scripts[flag and "OnShow" or "OnHide"]
+        if fn then fn(self) end
+    end
+    function w:Show() self:SetShown(true) end
+    function w:Hide() self:SetShown(false) end
+    function w:SetParent(p) self.parent = p end
+    function w:SetText(t) self.value = t end
+    function w:GetText() return self.value end
+    function w:SetEnabled(flag) self.enabled = flag end
+    function w:RegisterForClicks(...) self.clicks={...} end
+    function w:SetSize(width) self.width = width end
+    function w:GetWidth() return self.width or 500 end
+    function w:GetLeft() return self.left end
+    function w:GetRight() return self.right end
+    function w:GetEffectiveScale() return 1 end
+    function w:SetPoint(point) self.point = point end
+    function w:CreateTexture() return widget(self) end
+    return setmetatable(w, {__index = function(_, key)
+        if key:match("^Set") or key == "ClearAllPoints" or key == "EnableMouse" then return noop end
+    end})
+end
+function CreateFrame(_, name, parent)
+    local frame = widget(parent)
+    if name then _G[name] = frame end
+    return frame
+end
+UIParent = widget()
+UIParent.width = 1200
+local anchor = widget(UIParent)
+anchor.left, anchor.right = 640, 1140
+local pane = widget(anchor)
+for _, k in ipairs({"to","subject","body","gold","silver","copper"}) do pane[k] = widget(pane) end
+DaylightUI = {API = {Text = widget}, mailOwnWindow = true, Mail = {Send = {page = pane}, Window = {frame = anchor}}}
+C_Timer = {After = function(_, fn) fn() end}
+SlashCmdList = {}
+local draft = {}
+GetSendMailItem = function(slot) return draft[slot] end
+GetSendMailMoney = function() return draft.money end
+GetSendMailCOD = function() return draft.cod end
+
+local function item(id, to, slots)
+    local count = 0
+    for _, s in ipairs(slots) do count = count + s.count end
+    return {itemID=id, link="[Item "..id.."]", slots=slots, count=count, stacks=#slots,
+        result={route="ah", to=to, reason="Auction value", postage=30*#slots}}
+end
+local a = item(1,"Zed",{{bag=0,slot=1,count=1},{bag=0,slot=2,count=2}})
+local b = item(2,nil,{{bag=0,slot=3,count=3}})
+local data = {mail={a,b}, settings={duration=3}}
+local bank, ready, busy, stops = "Anne", true, false, 0
+local events, sent = {}, {}
+local ns = {
+    Features={On=function() return true end},
+    Util={LinkName=function(s) return s end}, Config={BankAlt=function() return bank end},
+    Bags={Evaluate=function() return data end, OnInputsChanged=noop,
+        Part=function(it,slots,result)
+            local n=0; for _,s in ipairs(slots) do n=n+s.count end
+            return {itemID=it.itemID,slots=slots,count=n,stacks=#slots,result=result}
+        end},
+    Mailer={Busy=function() return busy end, Stopping=function() return false end, OnChanged=noop,
+        Start=function(items,alt,settings) sent[#sent+1]={items=items,alt=alt,settings=settings} end,
+        RequestStop=function() stops=stops+1 end, Status=noop, GainOf=noop},
+    ItemTreeAdvice=function(id)
+        if not ready then return "ItemTree loading" end
+        return id==2 and "ItemTree: Keep" or ""
+    end,
+    On=function(e, fn) events[e]=fn end,
+    SettingsUI={Show=noop},
+}
+assert(loadstring(PANEL))("DaylightOutgoingMail", ns)
+assert(SLASH_DAYLIGHTOUTGOINGMAIL1 == "/outmail" and SLASH_DAYLIGHTOUTGOINGMAIL2 == "/om")
+local function click(w) assert(w:IsVisible() and w.enabled); w.scripts.OnClick(w) end
+local function checked(w) return w.check.value:find("[X]", 1, true) ~= nil end
+local function resetVisit()
+    events.MAIL_CLOSED()
+    SlashCmdList.DAYLIGHTOUTGOINGMAIL()
+end
+events.PLAYER_ENTERING_WORLD()
+local f = assert(DaylightOutgoingMailPanel)
+assert(f.parent == anchor and f:IsVisible() and f.point == "TOPRIGHT")
+assert(f.rows[1].row.to=="Anne" and not checked(f.rows[1]))
+assert(f.rows[2].row.to=="Zed" and checked(f.rows[2]) and checked(f.rows[3]))
+local menuOpened=0
+ns.ShowStewardItemMenu=function(row,owner)assert(row==owner.row);menuOpened=menuOpened+1 end
+f.rows[1].scripts.OnClick(f.rows[1],"RightButton")
+assert(menuOpened==1 and not checked(f.rows[1]) and f.rows[1].clicks[2]=="RightButtonUp")
+-- The companion's untouched defaults are not an authored draft. The real defaults
+-- module separately checks that any edit invalidates this ownership marker.
+pane.to:SetText("Anne");pane.subject:SetText("Outgoing Mail")
+ns.IsOutgoingDefault=function(w) return (w==pane.to and w:GetText()=="Anne") or (w==pane.subject and w:GetText()=="Outgoing Mail") end
+ns.ClearOutgoingDefaults=function()
+    for _,w in ipairs({pane.to,pane.subject})do if ns.IsOutgoingDefault(w)then w:SetText("")end end
+end
+click(f.rows[2]); click(f.send)
+assert(pane.to:GetText()=="" and pane.subject:GetText()=="")
+assert(#sent==1 and #sent[1].items==1 and sent[1].items[1].slots[1].slot==2)
+assert(sent[1].items[1].result.postage==30 and a.result.postage==60)
+assert(sent[1].settings==data.settings)
+click(f.rows[1]); click(f.send)
+assert(#sent==2 and sent[2].items[1].itemID==2 and sent[2].items[1].allowItemTreeKeep)
+bank="Changed"; click(f.send)
+assert(#sent==2 and f.status.value:find("changed") and not checked(f.rows[1]))
+resetVisit()
+a.slots[1].count=7; click(f.send)
+assert(#sent==2 and f.status.value:find("changed"))
+resetVisit()
+click(f.rows[3]) -- Freeze intent for the original bag slot 1.
+a.slots[1].slot=6
+data.mail[#data.mail+1]=item(3,"Zed",{{bag=0,slot=4,count=3}})
+events.BAG_UPDATE_DELAYED()
+assert(not f.send.enabled)
+for i=1,4 do assert(not checked(f.rows[i])) end
+resetVisit()
+ready=false; events.BAG_UPDATE_DELAYED()
+assert(not f.send.enabled and not f.rows[1].enabled)
+ready=true; events.BAG_UPDATE_DELAYED(); assert(f.send.enabled)
+local before = #sent
+for _, field in ipairs({"to","subject","body","gold","silver","copper"}) do
+    local value = field=="to" and "Someone Else" or field=="subject" and "Draft subject" or field=="body" and "Draft body" or "4"
+    pane[field]:SetText(value); click(f.send)
+    assert(#sent==before and pane[field]:GetText()==value and f.status.value:find("draft"), field)
+    pane[field]:SetText("")
+end
+for _, field in ipairs({1,12,"money","cod"}) do
+    draft[field] = 1; click(f.send)
+    assert(#sent==before and draft[field]==1 and f.status.value:find("draft"))
+    draft[field] = nil
+end
+click(f.send); assert(#sent==before+1 and sent[#sent].alt=="Changed")
+busy=true; click(f.send); assert(stops==1)
+pane:Hide(); assert(stops==2 and not f:IsVisible() and not ns.DaylightSendTab())
+busy=false; pane:Show(); assert(ns.DaylightSendTab() and f:IsVisible())
+print("Standalone panel passed stack selection, ItemTree, partial postage, bag moves, recipient changes, all draft fields, attachments, Stop and Send-tab lifecycle.")

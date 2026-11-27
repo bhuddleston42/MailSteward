@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: Mail Steward
+## Notes: Review suggested stacks and send chosen items to your bank alt or profession contacts from Daylight's mailbox.
+## Author: Baraius
+## Version: 1.1.0
+## Dependencies: DaylightUI
+## OptionalDeps: BagSteward, ItemTree, Auctionator, TradeSkillMaster, DisenchantValue, Disenchantry
+## SavedVariables: DaylightOutgoingMailDB
+## SavedVariablesPerCharacter: DaylightOutgoingMailCharDB
+
+Libs\LibStub.lua
+Libs\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1.lua
+Engine.xml
+StewardBridge.lua
+Options.lua
+DraftDefaults.lua
+Panel.lua

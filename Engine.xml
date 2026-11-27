@@ -1,0 +1,25 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="Engine\Core.lua"/>
+    <Script file="Engine\Log.lua"/>
+    <Script file="Engine\Util.lua"/>
+    <Script file="Engine\Characters.lua"/>
+    <Script file="Engine\Locks.lua"/>
+    <Script file="Engine\Pins.lua"/>
+    <Script file="Engine\Prices.lua"/>
+    <Script file="Engine\Disenchant.lua"/>
+    <Script file="Engine\Tiers.lua"/>
+    <Script file="Engine\TierData.lua"/>
+    <Script file="Engine\TierCheck.lua"/>
+    <Script file="Engine\Quests.lua"/>
+    <Script file="Engine\Conjured.lua"/>
+    <Script file="Engine\Recipes.lua"/>
+    <Script file="Engine\Ammo.lua"/>
+    <Script file="Engine\Valuation.lua"/>
+    <Script file="Engine\Config.lua"/>
+    <Script file="Engine\Classes.lua"/>
+    <Script file="Engine\ClassSkills.lua"/>
+    <Script file="Engine\Routes.lua"/>
+    <Script file="Engine\Contacts.lua"/>
+    <Script file="Engine\Bags.lua"/>
+    <Script file="Engine\Mailer.lua"/>
+</Ui>
