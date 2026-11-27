@@ -45,7 +45,18 @@ function ns.FillOutgoingDefaults(page)
     put(page.subject, ns.Mailer.SUBJECT or "Outgoing Mail")
 end
 
-local installed
+local queued
+local function queueFill()
+    if queued then return end
+    queued = true
+    C_Timer.After(0, function()
+        queued = false
+        local send = DaylightUI and DaylightUI.Mail and DaylightUI.Mail.Send
+        if send and send.page and send.page:IsVisible() then ns.FillOutgoingDefaults(send.page) end
+    end)
+end
+
+local installed, mailerHooked
 local function install()
     local mail = DaylightUI and DaylightUI.Mail
     local send = mail and mail.Send
@@ -55,6 +66,15 @@ local function install()
     watch(send.page.subject)
     -- Fill runs after Daylight has restored any reply. Never replace a reply's fields.
     hooksecurefunc(send, "Fill", ns.FillOutgoingDefaults)
+    if type(send.Clear) == "function" then hooksecurefunc(send, "Clear", queueFill) end
+    -- Batch sending temporarily removes our placeholders so draft protection can
+    -- distinguish them from real edits. Restore them only after the mailer is idle.
+    if not mailerHooked and ns.Mailer.OnChanged then
+        mailerHooked = true
+        ns.Mailer.OnChanged(function()
+            if not ns.Mailer.Busy() then queueFill() end
+        end)
+    end
     -- Daylight calls Remember only when a manual mail succeeds, not on an attempt
     -- or on Outgoing Mail's separate profession-route batches.
     hooksecurefunc(send, "Remember", function(name)
@@ -62,12 +82,11 @@ local function install()
         local own = ns.PlayerName()
         if name and (not own or name:lower() ~= own:lower()) then ns.Config.SetBankAlt(name) end
         -- Daylight clears the successful letter after Remember returns.
-        C_Timer.After(0, function()
-            if send.page:IsVisible() then ns.FillOutgoingDefaults(send.page) end
-        end)
+        queueFill()
     end)
     if send.page:IsVisible() then ns.FillOutgoingDefaults(send.page) end
 end
 
 ns.On("PLAYER_ENTERING_WORLD", install)
 ns.On("MAIL_SHOW", function() C_Timer.After(0, install) end)
+ns.On("MAIL_SEND_INFO_UPDATE", queueFill)

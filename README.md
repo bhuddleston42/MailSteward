@@ -24,7 +24,7 @@ Install through CurseForge or extract the ZIP into your Forever Interface/AddOns
 
 ## Publishing
 
-Push a stable annotated version tag matching the TOC, such as `v1.1.0`, to publish. GitHub Actions validates the source and packages a GitHub release; the connected CurseForge native packager handles the CurseForge Release file through its push webhook. No CurseForge publishing token belongs in this repository or its Actions secrets.
+Push a stable annotated version tag matching the TOC, such as `v1.1.1`, to publish. GitHub Actions validates the source and packages a GitHub release; the connected CurseForge native packager handles the CurseForge Release file through its push webhook. No CurseForge publishing token belongs in this repository or its Actions secrets.
 
 ## Feedback
 

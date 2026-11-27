@@ -1,5 +1,5 @@
 local addon, ns = ...
-ns.NAME, ns.VERSION = addon, "1.1.0"
+ns.NAME, ns.VERSION = addon, "1.1.1"
 
 function ns.Print(message)
     print("|cff56d9f7Daylight Outgoing Mail|r: " .. tostring(message))

@@ -17,13 +17,17 @@ local events,bank,history,busy={},{}, {"Previous Alt"},false
 bank=nil
 local pane={to=box(),subject=box(),body=box()}
 function pane:IsVisible()return true end
-local send={page=pane,state={},Recent=function()return history end,Remember=function(name)history={name}end,Fill=function()end}
+local send={page=pane,state={},Recent=function()return history end,Remember=function(name)history={name}end,Fill=function()end,
+    Clear=function()pane.to:SetText("");pane.subject:SetText("");pane.body:SetText("")end}
 DaylightUI={Mail={Send=send,Window={}}}
-C_Timer={After=function(_,fn)fn()end}
+local timers,changed={},nil
+C_Timer={After=function(_,fn)timers[#timers+1]=fn end}
+local function drain()local run=timers;timers={};for _,fn in ipairs(run)do fn()end end
 local ns={Mailer={SUBJECT="Outgoing Mail",Busy=function()return busy end},
     Config={BankAlt=function()return bank end,Clean=function(name)return type(name)=="string" and name:match("^%s*(.-)%s*$") or nil end,
         SetBankAlt=function(name)bank=name end},PlayerName=function()return "My Character"end,
     On=function(event,fn)events[event]=fn end}
+ns.Mailer.OnChanged=function(fn)changed=fn end
 assert(loadfile(source.."/DraftDefaults.lua"))("DaylightOutgoingMail",ns)
 events.PLAYER_ENTERING_WORLD()
 check(pane.to:GetText()=="Previous Alt","existing Daylight successful-recipient history fills a blank recipient")
@@ -35,6 +39,7 @@ send.Fill(pane)
 check(pane.to:GetText()=="New Recipient","reopening preserves a recipient the user typed")
 check(bank==nil,"typing or opening does not change the remembered successful bank recipient")
 send.Remember("New Recipient")
+drain()
 check(bank=="New Recipient","Daylight's successful-send callback remembers the recipient across characters")
 pane.to:SetText("");send.Fill(pane)
 check(pane.to:GetText()=="New Recipient","the next blank form uses the last successful recipient")
@@ -59,6 +64,19 @@ pane.to:SetText(pane.to:GetText())
 check(not ns.IsOutgoingDefault(pane.to),"even an edit retaining the same name becomes a deliberate draft")
 ns.ClearOutgoingDefaults()
 check(pane.to:GetText()=="Bank Changed" and pane.subject:GetText()=="","explicit edits remain when the batch clears defaults")
-events.MAIL_SHOW();events.PLAYER_ENTERING_WORLD()
+events.MAIL_SHOW();drain();events.PLAYER_ENTERING_WORLD()
 check(#pane.to.hooks==1 and #pane.subject.hooks==1,"repeated mailbox visits do not duplicate hooks")
+pane.to:SetText("Manual Recipient");pane.subject:SetText("");busy=true
+changed();events.MAIL_SEND_INFO_UPDATE();drain()
+check(pane.subject:GetText()=="","batch attachment events cannot refill a subject while sending")
+busy=false;changed();drain()
+check(pane.subject:GetText()=="Outgoing Mail" and pane.to:GetText()=="Manual Recipient","idle after batch restores subject without replacing an explicit recipient")
+pane.subject:SetText("Custom next draft");changed();drain()
+check(pane.subject:GetText()=="Custom next draft","batch completion leaves custom next-draft subjects intact")
+send.Clear();drain()
+check(pane.to:GetText()=="Bank Changed" and pane.subject:GetText()=="Outgoing Mail","Clear prepares the next blank form with defaults")
+pane.subject:SetText("");events.MAIL_SEND_INFO_UPDATE();drain()
+check(pane.subject:GetText()=="Outgoing Mail","attaching items refills an empty subject")
+pane.subject:SetText("");send.state.reply=44;changed();events.MAIL_SEND_INFO_UPDATE();drain()
+check(pane.subject:GetText()=="","post-batch and attachment callbacks preserve replies")
 print("Passed "..checks.." outgoing mail draft-default checks.")

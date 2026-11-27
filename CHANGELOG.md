@@ -1,3 +1,8 @@
+## 1.1.1
+
+- Restore the default subject after a batch finishes, after Clear, and when attaching items.
+- Preserve custom drafts, reply subjects and active batch protections.
+
 ## 1.1.0
 
 - Published the standalone Mail Steward companion for WoW Forever.
