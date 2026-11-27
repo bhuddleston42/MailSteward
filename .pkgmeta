@@ -11,7 +11,7 @@ ignore:
   - tools
   - assets
 required-dependencies:
-  - 1712997-daylightui
+  - daylightui
 optional-dependencies:
-  - 1799860-bag-steward
-  - 1711215-itemtree
+  - bag-steward
+  - itemtree
