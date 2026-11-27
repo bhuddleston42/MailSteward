@@ -14,8 +14,6 @@ DaylightUI
 
 Optional integrations: BagSteward, ItemTree, Auctionator, TradeSkillMaster, DisenchantValue, Disenchantry.
 
-A LibDataBroker display such as Bazooka is needed to show broker controls.
-
 ## Controls
 
 /outmail; /om
