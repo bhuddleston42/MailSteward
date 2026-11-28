@@ -22,7 +22,7 @@ local function widget(parent)
     function w:Show() self:SetShown(true) end
     function w:Hide() self:SetShown(false) end
     function w:SetParent(p) self.parent = p end
-    function w:SetText(t) self.value = t end
+    function w:SetText(t) self.value = t;if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self,false)end end
     function w:GetText() return self.value end
     function w:SetEnabled(flag) self.enabled = flag end
     function w:RegisterForClicks(...) self.clicks={...} end
@@ -102,13 +102,20 @@ local menuOpened=0
 ns.ShowStewardItemMenu=function(row,owner)assert(row==owner.row);menuOpened=menuOpened+1 end
 f.rows[1].scripts.OnClick(f.rows[1],"RightButton")
 assert(menuOpened==1 and not checked(f.rows[1]) and f.rows[1].clicks[2]=="RightButtonUp")
--- The companion's untouched defaults are not an authored draft. The real defaults
--- module separately checks that any edit invalidates this ownership marker.
-pane.to:SetText("Anne");pane.subject:SetText("Outgoing Mail")
-ns.IsOutgoingDefault=function(w) return (w==pane.to and w:GetText()=="Anne") or (w==pane.subject and w:GetText()=="Outgoing Mail") end
-ns.ClearOutgoingDefaults=function()
-    for _,w in ipairs({pane.to,pane.subject})do if ns.IsOutgoingDefault(w)then w:SetText("")end end
-end
+-- Exercise the real default ownership hooks together with the real panel.
+ns.Config.Clean=function(v)return v end
+ns.PlayerName=function()return "Current Character"end
+ns.Mailer.SUBJECT="Outgoing Mail"
+local compose=DaylightUI.Mail.Send
+compose.state={};compose.Fill=noop;compose.Remember=noop
+compose.Clear=function()for _,key in ipairs({"to","subject","body","gold","silver","copper"})do pane[key]:SetText("")end end
+function hooksecurefunc(owner,key,fn)local before=owner[key];owner[key]=function(...)local result=before(...);fn(...);return result end end
+assert(loadfile(arg[1].."/DraftDefaults.lua"))("DaylightOutgoingMail",ns)
+events.PLAYER_ENTERING_WORLD()
+compose.Clear()
+-- A native/autocomplete refresh can write the unchanged default again.
+pane.to:SetText(pane.to:GetText());pane.subject:SetText(pane.subject:GetText())
+assert(not ns.OutgoingDraftHasText(),"Clear and helper refill must not block Send selected")
 click(f.rows[2]); click(f.send)
 assert(pane.to:GetText()=="" and pane.subject:GetText()=="")
 assert(#sent==1 and #sent[1].items==1 and sent[1].items[1].slots[1].slot==2)

@@ -1,10 +1,17 @@
 local source=assert(arg[1])
 local checks=0
+local deferred,textEvents=false,{}
 local function check(ok,label) checks=checks+1;assert(ok,label) end
 local function box()
     local b={value="",hooks={}}
     function b:GetText()return self.value end
-    function b:SetText(v) self.value=v;for _,fn in ipairs(self.hooks)do fn(self,false)end end
+    function b:SetText(v)
+        self.value=v
+        for _,fn in ipairs(self.hooks)do
+            if deferred then textEvents[#textEvents+1]=function()fn(self,false)end else fn(self,false)end
+        end
+    end
+    function b:UserText(v)self.value=v;for _,fn in ipairs(self.hooks)do fn(self,true)end end
     function b:HookScript(_,fn)self.hooks[#self.hooks+1]=fn end
     function b:IsVisible()return true end
     return b
@@ -60,7 +67,7 @@ check(pane.to:GetText()=="" and pane.subject:GetText()=="","batch sending cannot
 busy=false;bank="My Character";send.Fill(pane)
 check(pane.to:GetText()=="","the bank alt never defaults mail to itself")
 bank="Bank Changed";send.Fill(pane)
-pane.to:SetText(pane.to:GetText())
+pane.to:UserText(pane.to:GetText())
 check(not ns.IsOutgoingDefault(pane.to),"even an edit retaining the same name becomes a deliberate draft")
 ns.ClearOutgoingDefaults()
 check(pane.to:GetText()=="Bank Changed" and pane.subject:GetText()=="","explicit edits remain when the batch clears defaults")
@@ -79,4 +86,15 @@ pane.subject:SetText("");events.MAIL_SEND_INFO_UPDATE();drain()
 check(pane.subject:GetText()=="Outgoing Mail","attaching items refills an empty subject")
 pane.subject:SetText("");send.state.reply=44;changed();events.MAIL_SEND_INFO_UPDATE();drain()
 check(pane.subject:GetText()=="","post-batch and attachment callbacks preserve replies")
+send.state.reply=nil;deferred=true
+send.Clear();drain()
+local pending=textEvents;textEvents={};for _,fn in ipairs(pending)do fn()end
+check(ns.IsOutgoingDefault(pane.to) and ns.IsOutgoingDefault(pane.subject),"deferred native notifications after Clear/refill retain helper ownership")
+pane.to:SetText(pane.to:GetText());pane.subject:SetText(pane.subject:GetText())
+pending=textEvents;textEvents={};for _,fn in ipairs(pending)do fn()end
+check(ns.IsOutgoingDefault(pane.to) and ns.IsOutgoingDefault(pane.subject),"programmatic same-value writes are not a draft")
+pane.subject:UserText(pane.subject:GetText())
+check(not ns.IsOutgoingDefault(pane.subject),"an actual user edit retaining the subject still protects the draft")
+deferred=false;send.Clear();drain()
+check(ns.IsOutgoingDefault(pane.to) and ns.IsOutgoingDefault(pane.subject),"repeated Clear never creates a draft from defaults")
 print("Passed "..checks.." outgoing mail draft-default checks.")

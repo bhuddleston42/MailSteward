@@ -9,8 +9,11 @@ end
 local function watch(box)
     if not box or hooked[box] then return end
     hooked[box] = true
-    box:HookScript("OnTextChanged", function()
-        if not applying then defaults[box] = nil end
+    box:HookScript("OnTextChanged", function(_, userInput)
+        -- Native EditBox notifications can arrive after SetText returns, and
+        -- autocomplete/render code may set the same text again. Neither makes
+        -- an untouched helper value an authored draft. A real edit still does.
+        if not applying and (userInput or box:GetText() ~= defaults[box]) then defaults[box] = nil end
     end)
 end
 
@@ -18,10 +21,10 @@ local function put(box, value)
     if not box or not value or value == "" then return end
     if (box:GetText() or "") ~= "" and not ns.IsOutgoingDefault(box) then return end
     watch(box)
+    defaults[box] = value
     applying = true
     box:SetText(value)
     applying = false
-    defaults[box] = value
 end
 
 function ns.ClearOutgoingDefaults()

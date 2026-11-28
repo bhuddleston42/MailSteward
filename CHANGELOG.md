@@ -1,3 +1,9 @@
+## 1.1.2
+
+- Fix Send selected remaining blocked by “Finish or clear your draft” after Clear refills the automatic recipient and subject.
+- Preserve default ownership across delayed native notifications and unchanged programmatic text updates.
+- Continue protecting actual user edits, replies, money and draft attachments.
+
 ## 1.1.1
 
 - Restore the default subject after a batch finishes, after Clear, and when attaching items.
