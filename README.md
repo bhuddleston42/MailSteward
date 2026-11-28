@@ -1,26 +1,26 @@
 # Mail Steward
 
-Review and mail chosen stacks from Daylight with the shared Steward decision.
+Review what to send to your bank alt or profession contacts from Daylight’s Send Mail window. See the recipient, whole stack, and reason before selecting anything.
 
-For **World of Warcraft: Forever** (interface 16001).
+## Features
 
-- Daylight mailbox panel with whole-stack selection and visible recipients.
-- Shared K/V/A/B decisions and configurable auction threshold from Bag Steward.
-- Remembered bank recipient, blank-field defaults, and existing draft protection.
+- Uses Bag Steward’s shared Keep / Vendor / Auction / Bank decisions, including its configurable auction threshold.
+- Keeps protected carried items unchecked and lets you review or change their storage choice.
+- Remembers your bank recipient and fills a blank subject automatically, including after sending a batch.
+- Preserves custom drafts, reply subjects, money and existing attachments.
+- Sends selected whole stacks after your click, with recipient and slot checks, postage protection, Stop, and a receipt.
 
-## Requirements
+## Requirements and setup
 
-DaylightUI
+For WoW Forever. Requires [DaylightUI](https://www.curseforge.com/wow/addons/daylightui). Install [Bag Steward](https://www.curseforge.com/wow/addons/bag-steward) and [ItemTree](https://www.curseforge.com/wow/addons/itemtree) for the shared item advice.
 
-Optional integrations: BagSteward, ItemTree, Auctionator, TradeSkillMaster, DisenchantValue, Disenchantry.
+Open a mailbox and select Send Mail, then click Mail Steward. Use `/outmail` or `/om` for settings away from a mailbox. Routing and Settings are available in the panel.
 
-## Controls
+## Credits and feedback
 
-/outmail; /om
+Includes the [Mailworthy engine by Jake Dodge](https://github.com/sjdodge123/mailworthy) under the MIT license.
 
-## Installation
-
-Install through CurseForge or extract the ZIP into your Forever Interface/AddOns folder. Keep the packaged folder name `DaylightOutgoingMail` unchanged; this also preserves existing saved settings. Enable the listed dependencies.
+[Source code](https://github.com/bhuddleston42/MailSteward) · [Report an issue](https://github.com/bhuddleston42/MailSteward/issues)
 
 ## Publishing
 
