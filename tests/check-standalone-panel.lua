@@ -52,7 +52,12 @@ DaylightUI = {API = {Text = widget}, mailOwnWindow = true, Mail = {Send = {page 
 C_Timer = {After = function(_, fn) fn() end}
 SlashCmdList = {}
 local draft = {}
-GetSendMailItem = function(slot) return draft[slot] end
+GetSendMailItem = function(slot)
+    local value=draft[slot]
+    if type(value)=="table" then return value.name,value.id,nil,value.count end
+    return value
+end
+GetSendMailItemLink=function(slot)return type(draft[slot])=="table" and draft[slot].link end
 GetSendMailMoney = function() return draft.money end
 GetSendMailCOD = function() return draft.cod end
 
@@ -69,20 +74,23 @@ local bank, ready, busy, stops = "Anne", true, false, 0
 local events, sent = {}, {}
 local ns = {
     Features={On=function() return true end},
-    Util={LinkName=function(s) return s end}, Config={BankAlt=function() return bank end},
+    Util={LinkName=function(s) return s end,Call=function(fn,...)if fn then return fn(...)end end}, Config={BankAlt=function() return bank end},
     Bags={Evaluate=function() return data end, OnInputsChanged=noop,
         Part=function(it,slots,result)
             local n=0; for _,s in ipairs(slots) do n=n+s.count end
             return {itemID=it.itemID,slots=slots,count=n,stacks=#slots,result=result}
         end},
     Mailer={Busy=function() return busy end, Stopping=function() return false end, OnChanged=noop,
-        Start=function(items,alt,settings) sent[#sent+1]={items=items,alt=alt,settings=settings} end,
+        PER_MAIL=12,Start=function(items,alt,settings,draft) sent[#sent+1]={items=items,alt=alt,settings=settings,draft=draft} end,
         RequestStop=function() stops=stops+1 end, Status=noop, GainOf=noop},
     ItemTreeAdvice=function(id)
         if not ready then return "ItemTree loading" end
         return id==2 and "ItemTree: Keep" or ""
     end,
-    On=function(e, fn) events[e]=fn end,
+    On=function(e, fn)
+        local before=events[e]
+        events[e]=function(...)if before then before(...)end;fn(...)end
+    end,
     SettingsUI={Show=noop},
 }
 assert(loadstring(PANEL))("DaylightOutgoingMail", ns)
@@ -111,13 +119,15 @@ compose.state={};compose.Fill=noop;compose.Remember=noop
 compose.Clear=function()for _,key in ipairs({"to","subject","body","gold","silver","copper"})do pane[key]:SetText("")end end
 function hooksecurefunc(owner,key,fn)local before=owner[key];owner[key]=function(...)local result=before(...);fn(...);return result end end
 assert(loadfile(arg[1].."/DraftDefaults.lua"))("DaylightOutgoingMail",ns)
+assert(loadfile(arg[1].."/Draft.lua"))("DaylightOutgoingMail",ns)
 events.PLAYER_ENTERING_WORLD()
 compose.Clear()
 -- A native/autocomplete refresh can write the unchanged default again.
 pane.to:SetText(pane.to:GetText());pane.subject:SetText(pane.subject:GetText())
 assert(not ns.OutgoingDraftHasText(),"Clear and helper refill must not block Send selected")
 click(f.rows[2]); click(f.send)
-assert(pane.to:GetText()=="" and pane.subject:GetText()=="")
+assert(pane.to:GetText()=="Anne" and pane.subject:GetText()=="Outgoing Mail")
+assert(sent[1].draft.to=="Anne" and sent[1].draft.subject=="Outgoing Mail")
 assert(#sent==1 and #sent[1].items==1 and sent[1].items[1].slots[1].slot==2)
 assert(sent[1].items[1].result.postage==30 and a.result.postage==60)
 assert(sent[1].settings==data.settings)
@@ -143,15 +153,27 @@ local before = #sent
 for _, field in ipairs({"to","subject","body","gold","silver","copper"}) do
     local value = field=="to" and "Someone Else" or field=="subject" and "Draft subject" or field=="body" and "Draft body" or "4"
     pane[field]:SetText(value); click(f.send)
-    assert(#sent==before and pane[field]:GetText()==value and f.status.value:find("draft"), field)
+    if field=="to" or field=="subject" or field=="body" then
+        before=before+1
+        assert(#sent==before and sent[#sent].draft.fields[field]==value and pane[field]:GetText()==value,field)
+    else
+        assert(#sent==before and pane[field]:GetText()==value and f.status.value:find("gold/COD"),field)
+    end
     pane[field]:SetText("")
 end
 for _, field in ipairs({1,12,"money","cod"}) do
     draft[field] = 1; click(f.send)
-    assert(#sent==before and draft[field]==1 and f.status.value:find("draft"))
+    assert(#sent==before and draft[field]==1)
     draft[field] = nil
 end
 click(f.send); assert(#sent==before+1 and sent[#sent].alt=="Changed")
+bank="Banker Kal";resetVisit();pane.to:SetText(bank);pane.subject:SetText("Linen Cloth");pane.body:SetText("My letter")
+for i=1,4 do draft[i]={name="Linen Cloth",id=2589,count=20,link="|cffffffff|Hitem:2589:0|h[Linen Cloth]|h|r"}end
+events.MAIL_SEND_INFO_UPDATE()
+assert(f.send.text.value:find("Send draft +",1,true) and f.status.value:find("4 attached",1,true))
+click(f.send)
+assert(#sent[#sent].draft.stacks==4 and sent[#sent].draft.to==bank and pane.body:GetText()=="My letter")
+for i=1,4 do draft[i]=nil end
 busy=true; click(f.send); assert(stops==1)
 pane:Hide(); assert(stops==2 and not f:IsVisible() and not ns.DaylightSendTab())
 busy=false; pane:Show(); assert(ns.DaylightSendTab() and f:IsVisible())

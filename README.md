@@ -7,7 +7,7 @@ Review what to send to your bank alt or profession contacts from Daylight’s Se
 - Uses Bag Steward’s shared Keep / Vendor / Auction / Bank decisions, including its configurable auction threshold.
 - Keeps protected carried items unchecked and lets you review or change their storage choice.
 - Remembers your bank recipient and fills a blank subject automatically, including after sending a batch.
-- Preserves custom drafts, reply subjects, money and existing attachments.
+- Combines an existing mail with selected stacks for the same recipient, keeping its attachments, subject and letter text. Overflow and other recipients get separate mails.
 - Sends selected whole stacks after your click, with recipient and slot checks, postage protection, Stop, and a receipt.
 
 ## Requirements and setup

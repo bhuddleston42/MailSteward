@@ -1,3 +1,10 @@
+## 1.2.0
+
+- Use existing draft attachments instead of requiring you to remove them before Send selected.
+- Fill that mail's remaining attachment slots with selected stacks for the same recipient; send overflow and other recipients separately.
+- Preserve the draft recipient, subject and letter text. The button shows “Send draft + N” when attachments are present.
+- Leave the draft attached on Stop or failure, while rechecking newly selected items before sending.
+
 ## 1.1.2
 
 - Fix Send selected remaining blocked by “Finish or clear your draft” after Clear refills the automatic recipient and subject.

@@ -62,24 +62,8 @@ end
 local function send()
     if mailer.Busy() then mailer.RequestStop("stopped by you"); return end
     if not frame:IsVisible() or not ns.DaylightSendTab() then return end
-    if (GetSendMailMoney and (GetSendMailMoney() or 0) > 0)
-        or (GetSendMailCOD and (GetSendMailCOD() or 0) > 0) then
-        note="Clear the gold or COD on your draft before sending these stacks."
-        render()
-        return
-    end
-    for i=1,ATTACHMENTS_MAX_SEND or 12 do
-        if GetSendMailItem(i) then
-            note="Remove your draft attachments before sending these stacks."
-            render()
-            return
-        end
-    end
-    if ns.OutgoingDraftHasText() then
-        note = "Finish or clear your draft before sending these stacks."
-        render()
-        return
-    end
+    local draft, why = ns.ReadOutgoingDraft()
+    if not draft then note=why; render(); return end
     local fresh, bank, settings = scan()
     local byID, parts, ordered, allowedKeep = {}, {}, {}, {}
     for _, row in ipairs(fresh) do byID[row.id] = row end
@@ -114,8 +98,7 @@ local function send()
     end
     if #items == 0 then return end
     note = nil
-    if ns.ClearOutgoingDefaults then ns.ClearOutgoingDefaults() end
-    mailer.Start(items, bank, settings)
+    mailer.Start(items, bank, settings, draft)
     note = mailer.Status()
     render()
 end
@@ -145,12 +128,15 @@ render = function()
     frame.prev:SetEnabled(page > 1)
     frame.next:SetEnabled(page < pages)
     local canSend = ns.DaylightSendTab()
-    frame.send.text:SetText(busy and "Stop" or ("Send selected (" .. count .. ")"))
+    local draftCount=0
+    for index=1,ATTACHMENTS_MAX_SEND or 12 do if GetSendMailItem(index) then draftCount=draftCount+1 end end
+    frame.send.text:SetText(busy and "Stop" or (draftCount>0 and ("Send draft + "..count) or ("Send selected (" .. count .. ")")))
     frame.send:SetEnabled(canSend and (busy or count > 0) and not mailer.Stopping())
     frame.status:SetText(note or (busy and mailer.Status()) or
         (not canSend and "Open Send Mail to send selected stacks.") or
         (#preview == 0 and "No stacks to mail under your routing rules.") or
-        (count == 0 and "Select a stack to include it in this mailing.") or "")
+        (count == 0 and "Select a stack to include it in this mailing.") or
+        (draftCount>0 and ("Include "..draftCount.." attached stack(s); matching items fill this mail first.")) or "")
 end
 
 refresh = function()
@@ -306,6 +292,7 @@ ns.On("MAIL_CLOSED",function()
 end)
 ns.On("BAG_UPDATE_DELAYED",refresh)
 ns.On("PLAYER_MONEY",refresh)
+ns.On("MAIL_SEND_INFO_UPDATE",function() note=nil; refresh() end)
 ns.Bags.OnInputsChanged(function(_, lazy)
     if not lazy then refresh() end
 end)

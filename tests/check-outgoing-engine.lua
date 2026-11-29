@@ -163,4 +163,105 @@ assert(#shared.mail==13 and shared.mail[1].result.route=="bank")
 sharedMode="Keep";shared=ns.Bags.Evaluate()
 local first=shared.mail[1]
 assert(ns.ItemTreeAdvice(first.itemID,first.link,{bag=0,slot=1,count=1,item=first})=="Bag Steward: Keep")
-print("Outgoing engine: load, first login migration, detached legacy data, scan, routes, keep/locks, sender, slot replacement, live protection and draft guards passed.")
+print("Outgoing engine: load, first login migration, detached legacy data, scan, routes, keep/locks, sender, slot replacement and live protection passed.")
+
+-- The actual draft reader and sender combine four manually attached stacks with
+-- ten selected ones: twelve in the first letter and two in the next, no detach.
+BagSteward=nil;flags={};attachments={}
+local page={}
+for _,key in ipairs({"to","subject","body","gold","silver","copper"})do
+    page[key]={value="",GetText=function(self)return self.value end,SetText=function(self,v)self.value=v end}
+end
+local remembered={}
+DaylightUI={Mail={Send={page=page,state={},Remember=function(to)remembered[#remembered+1]=to end}}}
+assert(loadfile((arg[1] or ".").."/Draft.lua"))("DaylightOutgoingMail",ns)
+local outgoing={}
+SendMail=function(to,subject,body)sent=sent+1;outgoing[#outgoing+1]={to=to,subject=subject,body=body,count=#attachments}end
+local function prepare(n,to)
+    m.Stop("reset");timers={};attachments={};outgoing={}
+    for _,box in pairs(page)do box:SetText("")end
+    page.to:SetText(to or "Banker Kal");page.subject:SetText("Linen Cloth");page.body:SetText("My letter")
+    for i=1,n do attachments[i]=item(800+i,20)end
+end
+local function complete()
+    attachments={};ns.Fire("MAIL_SEND_SUCCESS");drain()
+end
+prepare(4)
+local draft=assert(ns.ReadOutgoingDraft())
+assert(#draft.stacks==4 and ns.OutgoingDraftMatches(draft))
+local selected={}
+for i=1,10 do inv[i]=item(900+i,1);selected[i]=take(i)end
+local oldClears=clears
+assert(m.Start(selected,"Banker Kal",ns.Config.Values(),draft))
+assert(#attachments==12 and clears==oldClears and m.state.mails[1].draft==draft)
+drain()
+assert(#outgoing==1 and outgoing[1].count==12 and outgoing[1].to=="Banker Kal")
+assert(outgoing[1].subject=="Linen Cloth" and outgoing[1].body=="My letter")
+complete();assert(#attachments==2 and #outgoing==1)
+-- Native Daylight may automatically title the newly attached first item.
+DaylightUI.Mail.Send.state.previousItem="Item 909";page.subject:SetText("Item 909")
+drain();assert(#outgoing==2 and outgoing[2].count==2 and outgoing[2].body=="")
+complete();assert(not m.Busy() and m.Receipt().stacks==14 and m.Receipt().sent==2)
+assert(remembered[#remembered]=="Banker Kal" and clears==oldClears)
+
+-- A full draft goes first; other recipients retain their own routes and subject.
+prepare(12,"First Alt")
+local other=take(1);other.result.to="Other Alt";other.result.what="Profession materials"
+draft=assert(ns.ReadOutgoingDraft())
+assert(m.Start({other},"Banker Kal",ns.Config.Values(),draft))
+drain();assert(outgoing[1].to=="First Alt" and outgoing[1].count==12)
+complete();drain()
+assert(outgoing[2].to=="Other Alt" and outgoing[2].count==1 and outgoing[2].subject:find("Profession materials"))
+complete();assert(not m.Busy())
+
+-- A selected stack may become protected; never discard the player's draft on stop.
+prepare(1)
+draft=assert(ns.ReadOutgoingDraft());assert(m.Start({take(1)},"Banker Kal",ns.Config.Values(),draft))
+flags[901]=true;drain()
+assert(#outgoing==0 and not m.Busy() and #attachments==2 and page.subject:GetText()=="Linen Cloth")
+flags={}
+prepare(1)
+flags[801]=true -- manually attached Keep is an explicit choice, not automatic advice
+draft=assert(ns.ReadOutgoingDraft());assert(m.Start({take(1)},"Banker Kal",ns.Config.Values(),draft))
+drain();assert(#outgoing==1);complete();assert(not m.Busy());flags={}
+
+-- Swaps, changed counts, recipient edits and money added during the delay stop.
+for _,change in ipairs({
+    function()attachments[1]=item(999,20)end,
+    function()attachments[1].stackCount=19 end,
+    function()page.to:SetText("Wrong Alt")end,
+    function()page.body:SetText("Changed letter")end,
+    function()GetSendMailMoney=function()return 1 end end,
+})do
+    prepare(1);draft=assert(ns.ReadOutgoingDraft())
+    assert(m.Start({take(1)},"Banker Kal",ns.Config.Values(),draft));change();drain()
+    assert(not m.Busy() and #outgoing==0 and #attachments==2 and clears==oldClears)
+    GetSendMailMoney=function()return 0 end
+end
+
+-- Stop, failure and unaffordable postage leave the composed draft intact.
+prepare(1);draft=assert(ns.ReadOutgoingDraft())
+assert(m.Start({take(1)},"Banker Kal",ns.Config.Values(),draft));m.RequestStop();drain()
+assert(not m.Busy() and #outgoing==0 and #attachments==2)
+prepare(1);draft=assert(ns.ReadOutgoingDraft())
+assert(m.Start({take(1)},"Banker Kal",ns.Config.Values(),draft));drain();ns.Fire("MAIL_FAILED")
+assert(not m.Busy() and #attachments==2 and page.subject:GetText()=="Linen Cloth")
+prepare(1);draft=assert(ns.ReadOutgoingDraft())
+GetSendMailPrice=function()return 999999 end
+assert(m.Start({take(1)},"Banker Kal",ns.Config.Values(),draft));drain()
+assert(not m.Busy() and #outgoing==0 and #attachments==2)
+GetSendMailPrice=function()return 30 end
+
+-- No attachments: authored fields are usable input, never an empty-draft veto.
+prepare(1);draft=assert(ns.ReadOutgoingDraft())
+assert(m.Start({take(1)},"Banker Kal",ns.Config.Values(),draft));drain();m.Stop("timeout")
+assert(page.subject:GetText()=="Linen Cloth");complete()
+assert(page.subject:GetText()=="" and m.Receipt().sent==1)
+prepare(0);draft=assert(ns.ReadOutgoingDraft())
+assert(m.Start({take(1)},"Banker Kal",ns.Config.Values(),draft));drain()
+assert(outgoing[1].subject=="Linen Cloth" and outgoing[1].body=="My letter")
+-- Edits while awaiting success survive; the next mail will recheck them.
+page.body:SetText("New unsent letter");complete()
+assert(page.body:GetText()=="New unsent letter")
+assert(#errors==0,table.concat(errors,"\n"))
+print("Draft combining: 4+10 overflow, full draft, distinct recipients, subjects/body, manual Keeps, native auto-subject, swaps/counts/edits/money, Stop/failure/postage and confirmed cleanup passed.")

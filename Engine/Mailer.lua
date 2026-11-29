@@ -2,10 +2,12 @@
 -- after one press of Send; items a binding diverts (Routes) go to that player in
 -- their own mails, after the bank alt's, and so do items going back to their sender
 -- (Return to sender, Returns.lua: their own mails, subject "returned to you").
--- Every recipient is shown in the window. Each mail: clear the send tab, re-check every slot
+-- Every recipient is shown in the window. An existing draft goes first, with matching
+-- selected stacks filling its remaining slots; its subject and body are preserved.
+-- Subsequent mails use the remaining routed stacks. Each mail re-checks every slot
 -- right before attaching it (same item, same count, not locked by the game or by
--- Outgoing Mail, not bound; anything that changed is skipped), attach with
--- UseContainerItem, zero money and COD (as Blizzard's Send button does), then
+-- Outgoing Mail, not bound; anything that changed is skipped), attaches with
+-- UseContainerItem, checks that no money or COD was added, then calls
 -- SendMail. The next mail follows MAIL_SEND_SUCCESS without another press
 -- (measured: alpha2 send test). It stops on MAIL_FAILED, a closed mailbox,
 -- combat, the Send Mail tab going away, or no answer within 10 s.
@@ -100,7 +102,7 @@ end
 --- order they appear. Returns { { to, what, stacks = { {bag, slot, count, itemID, link,
 --- item} ... } }, ... }; `to` is nil for the bank alt's mails when no bank alt is given,
 --- `what` ("Enchanting materials") only for a binding's (and a return's, with `returning`).
-function Mailer.Plan(items, bankAlt)
+function Mailer.Plan(items, bankAlt, draft)
     local groups, order = {}, {}
     for _, item in ipairs(items) do
         local r = item.result or {}
@@ -127,6 +129,23 @@ function Mailer.Plan(items, bankAlt)
                     itemID = item.itemID, link = item.link, item = item }
             end
         end
+    end
+    if draft then
+        local first={to=draft.to,what="Your draft",stacks={},draft=draft}
+        local free=Mailer.PER_MAIL-#draft.stacks
+        local rest, matching={},false
+        for _, mail in ipairs(mails) do
+            if draft.to and Util.NameKey(mail.to)==Util.NameKey(draft.to) and not mail.returning and not mail.payback then
+                matching=true
+                while free>0 and #mail.stacks>0 do
+                    first.stacks[#first.stacks+1]=table.remove(mail.stacks,1)
+                    free=free-1
+                end
+            end
+            if #mail.stacks>0 then rest[#rest+1]=mail end
+        end
+        if #draft.stacks>0 or matching then table.insert(rest,1,first) end
+        mails=rest
     end
     return mails
 end
@@ -166,6 +185,7 @@ function Mailer.Blocker(bankAlt, mails)
     -- with Mailer.RESERVE left over (operator, 2026-11-14).
     local items, seen = {}, {}
     for _, mail in ipairs(mails) do
+        for _, stack in ipairs(mail.draft and mail.draft.stacks or {}) do items[#items+1]=stack.item end
         for _, stack in ipairs(mail.stacks) do
             if stack.item and not seen[stack.item] then
                 seen[stack.item] = true
@@ -239,6 +259,11 @@ end
 local function draftHasFields()
     return (call(GetSendMailMoney) or 0) ~= 0 or (call(GetSendMailCOD) or 0) ~= 0
         or (ns.OutgoingDraftHasText and ns.OutgoingDraftHasText())
+end
+
+local function formMatches()
+    if state.form and ns.OutgoingDraftMatches then return ns.OutgoingDraftMatches(state.form) end
+    return not draftHasFields()
 end
 
 local function record(mail)
@@ -416,21 +441,25 @@ local function sendMail(index)
         ns.Log.Add("mailer", "mail %d: nothing attached, skipped", index)
         return sendNext(index + 1)
     end
-    if not ownsAttachments(mail.attached) or draftHasFields() then
+    if not ownsAttachments(mail.attached) or not formMatches() then
         return Mailer.Stop("the draft changed; review it before sending")
     end
     -- A bow, crossbow or gun equipped while the stacks sat attached (Mailer.DELAY; Codex review,
     -- 2026-11-14): its ammo stays. Give everything back and send nothing more.
     local fires = ns.Ammo.Equipped()
     for _, stack in ipairs(mail.attached) do
-        local allowed, advice = canMailItemTree(stack)
-        if not allowed then return Mailer.Stop(advice) end
-        if ns.Locks.IsItemLocked(stack.itemID) or ns.Quests.For(stack.link) then
-            return Mailer.Stop("an attached item must now be kept")
-        end
-        if ns.Ammo.Is(stack.link, fires) then
-            return Mailer.Stop(string.format("mail %d: %s is ammo for your ranged weapon now; nothing sent",
-                index, tostring(stack.link)))
+        -- Already attached stacks are an explicit manual choice. Advice still
+        -- protects newly selected bag stacks, including the final recheck.
+        if not stack.manualDraft then
+            local allowed, advice = canMailItemTree(stack)
+            if not allowed then return Mailer.Stop(advice) end
+            if ns.Locks.IsItemLocked(stack.itemID) or ns.Quests.For(stack.link) then
+                return Mailer.Stop("an attached item must now be kept")
+            end
+            if ns.Ammo.Is(stack.link, fires) then
+                return Mailer.Stop(string.format("mail %d: %s is ammo for your ranged weapon now; nothing sent",
+                    index, tostring(stack.link)))
+            end
         end
     end
     -- The game's own check before its Send button (MailFrame.lua): what this mail costs
@@ -447,11 +476,11 @@ local function sendMail(index)
     end
     state.waiting = index
     ns.lastCommand = string.format("Outgoing Mail send %d/%d", index, #state.mails)
-    -- No body (operator, 2026-11-11): a mail with text keeps a letter to take after its items,
-    -- so the recipient had to delete every one; with none it goes away once emptied.
-    local subject = Mailer.Subject(state.mails, index)
+    -- Automatic follow-up mails have no body; the first letter retains text the player wrote.
+    local subject = mail.draft and mail.draft.subject or Mailer.Subject(state.mails, index)
+    if not subject or subject=="" then subject=Mailer.Subject(state.mails,index) end
     mail.subject = subject
-    local ok, err = pcall(SendMail, mail.to, subject, "")
+    local ok, err = pcall(SendMail, mail.to, subject, mail.draft and mail.draft.body or "")
     ns.Log.Add("mailer", "SendMail %q to %s with %d stacks: %s", subject, tostring(mail.to), n, ok and "called" or tostring(err))
     if not ok then return Mailer.Stop("SendMail failed: " .. tostring(err)) end
     setStatus("Sending mail %d of %d to %s...", index, #state.mails, tostring(mail.to))
@@ -475,11 +504,14 @@ sendNext = function(index)
     if InCombatLockdown() then return Mailer.Stop("combat") end
     if not sendTabShown() then return Mailer.Stop("the Send Mail tab closed") end
     local mail = state.mails[index]
-    if draftHasFields() or attachedCount() > 0 then
-        return Mailer.Stop("finish or clear the current draft first")
+    if not formMatches() or (mail.draft and not ownsAttachments(mail.draft.stacks))
+        or (not mail.draft and attachedCount()>0) then
+        return Mailer.Stop("the draft changed; review it before sending")
     end
     mail.attached = {}
+    for _, stack in ipairs(mail.draft and mail.draft.stacks or {}) do mail.attached[#mail.attached+1]=stack end
     state.attaching = mail.attached
+    state.attachingDraft=mail.draft
     for _, stack in ipairs(mail.stacks) do
         local ok, why = Mailer.StillThere(stack)
         if ok then
@@ -514,8 +546,8 @@ end
 
 --- One press: send every mail in the plan: the bank alt's, then each binding's.
 --- `settings`: the scan's (Bags.Evaluate's result.settings), for the receipt's figures.
-function Mailer.Start(items, bankAlt, settings)
-    local mails = Mailer.Plan(items or {}, bankAlt)
+function Mailer.Start(items, bankAlt, settings, draft)
+    local mails = Mailer.Plan(items or {}, bankAlt, draft)
     local blocker = Mailer.Blocker(bankAlt, mails)
     if blocker then
         setStatus("Can't send: %s.", blocker)
@@ -523,6 +555,7 @@ function Mailer.Start(items, bankAlt, settings)
     end
     state.run = state.run + 1
     state.busy, state.mails, state.bankAlt, state.settings = true, mails, bankAlt, settings
+    state.form=draft
     state.sent, state.stacks, state.skipped, state.waiting = 0, 0, 0, nil
     state.stayed, state.receipt, state.stopRequested, state.pending = {}, nil, nil, nil
     ns.Log.Add("mailer", "start: %d mail(s) to %s", #mails, Mailer.Recipients(mails))
@@ -533,7 +566,7 @@ end
 function Mailer.Stop(reason)
     if not state.busy then return end
     -- Give back what this run attached, unless a mail is already on its way.
-    if not state.waiting and sendTabShown() and not draftHasFields() and state.attaching and #state.attaching > 0
+    if not state.waiting and not state.attachingDraft and sendTabShown() and formMatches() and state.attaching and #state.attaching > 0
         and ownsAttachments(state.attaching) then pcall(ClearSendMail) end
     state.attaching = nil
     -- A mail still with the game may yet go: its answer is credited when it comes (MAIL_SEND_SUCCESS).
@@ -561,6 +594,9 @@ local function credit(mail)
     state.stacks = state.stacks + #mail.attached
     mail.sent = true
     record(mail)
+    if mail.draft and ns.CompleteOutgoingDraft and ns.CompleteOutgoingDraft(mail.draft) then
+        state.form={fields=ns.OutgoingDraftFields(),money=0,cod=0,autoSubject=true}
+    end
 end
 
 ns.On("MAIL_SEND_SUCCESS", function()
@@ -584,6 +620,7 @@ ns.On("MAIL_SEND_SUCCESS", function()
     state.waiting = nil
     state.attaching = nil
     credit(mail)
+    state.attachingDraft=nil
     ns.Log.Add("mailer", "MAIL_SEND_SUCCESS for mail %d", index)
     if state.stopRequested then
         if index >= #state.mails then return sendNext(index + 1) end -- it was the last one: all sent
