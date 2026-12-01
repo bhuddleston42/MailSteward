@@ -1,3 +1,9 @@
+## 1.2.2
+
+- Fix all recommended stacks becoming unchecked after a bank-recipient change or refreshed advice following one checkbox edit.
+- Track individual checkbox choices instead of freezing the whole list. Preserve explicit unchecks across recipient changes, while eligible stacks retain their defaults and Keep items remain unchecked.
+- Keep explicit Keep approvals tied to the exact reviewed destination/decision; changing the bank still requires confirmation and another deliberate Send click.
+
 ## 1.2.1
 
 - Ask before saving a new ordinary mail recipient as the bank alt. Recent-recipient history no longer silently changes bank routing.

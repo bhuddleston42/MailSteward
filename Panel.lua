@@ -1,7 +1,7 @@
 local _, ns = ...
 local api, mailer = DaylightUI.API, ns.Mailer
 local frame, page, preview, choices, note = nil, 1, {}, {}, nil
-local selectionEdited, PAGE = false, 6
+local excluded, PAGE = {}, 6
 local render, refresh
 local reasons = {ah="Auction", de="Disenchant", bank="Bank", vendor="Vendor", friend="Profession route",
     ["return"]="Return to sender", noprice="Bank for pricing", payback="Payback"}
@@ -40,9 +40,10 @@ local function scan()
         for _, s in ipairs(item.slots) do
             local advice=ns.ItemTreeAdvice(item.itemID,item.link,{bag=s.bag,slot=s.slot,count=s.count,item=item})
             local reason = r.what or reasons[r.route] or r.reason or "Mail"
+            local stackKey=table.concat({s.bag,s.slot,item.itemID,item.link or "",s.count},"\031")
             local id = table.concat({s.bag, s.slot, item.itemID, item.link or "", s.count, to or "",
                 r.route or "", reason, advice}, "\031")
-            list[#list+1] = {id=id, item=item, slot=s, to=to, reason=reason, advice=advice}
+            list[#list+1] = {id=id, stackKey=stackKey, item=item, slot=s, to=to, reason=reason, advice=advice}
         end
     end
     table.sort(list, function(a,b)
@@ -55,8 +56,9 @@ end
 
 local function selected(row)
     if not row.to or row.advice == "ItemTree loading" or row.advice=="Shared evaluation loading" then return false end
+    if excluded[row.stackKey] then return false end
     if choices[row.id] ~= nil then return choices[row.id] end
-    return not selectionEdited and row.advice == ""
+    return row.advice == ""
 end
 
 local function send(useShownRecipients)
@@ -183,11 +185,13 @@ local function button(parent, name, width, height, fn)
 end
 
 local function pick(row)
-    if not selectionEdited then
-        for _, entry in ipairs(preview) do choices[entry.id] = selected(entry) end
-        selectionEdited = true
-    end
-    choices[row.id] = not selected(row)
+    local include=not selected(row)
+    -- Remember only actual checkbox choices. A recipient/advice refresh must
+    -- not turn every previously recommended stack into an implicit uncheck.
+    -- Exclusions follow the same carried stack across a routing change; an
+    -- explicit Keep inclusion remains tied to its exact reviewed decision ID.
+    excluded[row.stackKey]=not include or nil
+    choices[row.id] = include
     note = nil
     render()
 end
@@ -295,7 +299,7 @@ end
 ns.On("PLAYER_ENTERING_WORLD",install)
 ns.On("MAIL_SHOW",function() C_Timer.After(0,install) end)
 ns.On("MAIL_CLOSED",function()
-    choices, preview, page, note, selectionEdited = {}, {}, 1, nil, false
+    choices, excluded, preview, page, note = {}, {}, {}, 1, nil
     if frame then frame:Hide() end
 end)
 ns.On("BAG_UPDATE_DELAYED",refresh)

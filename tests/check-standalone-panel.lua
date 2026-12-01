@@ -143,12 +143,16 @@ resetVisit()
 a.slots[1].count=7; click(f.send)
 assert(#sent==2 and f.status.value:find("changed"))
 resetVisit()
-click(f.rows[3]) -- Freeze intent for the original bag slot 1.
+click(f.rows[3]) -- Explicitly exclude the second stack; other recommendations keep their defaults.
 a.slots[1].slot=6
 data.mail[#data.mail+1]=item(3,"Zed",{{bag=0,slot=4,count=3}})
 events.BAG_UPDATE_DELAYED()
-assert(not f.send.enabled)
-for i=1,4 do assert(not checked(f.rows[i])) end
+assert(f.send.enabled)
+for i=1,4 do
+    local r=f.rows[i].row
+    if r.slot.slot==2 or r.item.itemID==2 then assert(not checked(f.rows[i]),"explicit uncheck and Keep stay excluded")
+    else assert(checked(f.rows[i]),"moved/new eligible stacks retain recommendation defaults")end
+end
 resetVisit()
 ready=false; events.BAG_UPDATE_DELAYED()
 assert(not f.send.enabled and not f.rows[1].enabled)
@@ -194,6 +198,41 @@ for _,row in ipairs(f.rows)do
 end
 click(f.send)
 assert(#sent==priorSendCount+1 and sent[#sent].alt=="Barmooney Kal","the next deliberate send uses the confirmed bank without asking again")
+-- A confirmed bank change must preserve intentional unchecks and keep normal
+-- recommendations selected. A single toggle must not freeze the whole list.
+bank="Former Bank";pane.to:SetText(bank)
+data.mail={item(10,nil,{{bag=0,slot=1,count=1}}),item(11,nil,{{bag=0,slot=2,count=1}}),item(2,nil,{{bag=0,slot=3,count=1}})}
+resetVisit()
+assert(checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]))
+click(f.rows[1])
+assert(not checked(f.rows[1]) and checked(f.rows[2]),"unchecking one stack must leave other recommendations selected")
+pane.to:SetText("Chosen Bank");priorSendCount=#sent;click(f.send)
+StaticPopupDialogs[bankPopup.key].OnAccept(nil,bankPopup.data)
+assert(bank=="Chosen Bank" and #sent==priorSendCount,"bank confirmation still requires review before sending")
+assert(not checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]),
+    "bank change must retain explicit uncheck, select eligible stacks and leave Keeps unchecked")
+data.mail[#data.mail+1]=item(12,nil,{{bag=0,slot=4,count=1}})
+events.BAG_UPDATE_DELAYED()
+assert(not checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]) and checked(f.rows[4]),
+    "new eligible stacks use recommendation defaults after another stack was toggled")
+ready=false;events.BAG_UPDATE_DELAYED()
+assert(not f.send.enabled,"unavailable advice cannot select anything")
+ready=true;events.BAG_UPDATE_DELAYED()
+assert(not checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]) and checked(f.rows[4]),
+    "advice loading and recovery cannot clear the rest of the selection")
+local ordinaryAdvice=ns.ItemTreeAdvice
+ns.ItemTreeAdvice=function(id,...)if id==11 then return "Bag Steward: Keep" end;return ordinaryAdvice(id,...)end
+events.BAG_UPDATE_DELAYED()
+assert(not checked(f.rows[2]) and checked(f.rows[4]),"a new Keep decision stays unchecked without unselecting other eligible stacks")
+ns.ItemTreeAdvice=ordinaryAdvice;events.BAG_UPDATE_DELAYED()
+click(f.rows[3]);assert(checked(f.rows[3]),"an explicit Keep override remains available")
+pane.to:SetText("Another Bank");priorSendCount=#sent;click(f.send)
+StaticPopupDialogs[bankPopup.key].OnAccept(nil,bankPopup.data)
+assert(#sent==priorSendCount and not checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]) and checked(f.rows[4]),
+    "rerouting preserves exclusions without carrying an old Keep approval to another recipient")
+resetVisit()
+assert(checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]) and checked(f.rows[4]),
+    "a new mailbox visit starts with normal recommendations rather than stale checkbox state")
 busy=true; click(f.send); assert(stops==1)
 pane:Hide(); assert(stops==2 and not f:IsVisible() and not ns.DaylightSendTab())
 busy=false; pane:Show(); assert(ns.DaylightSendTab() and f:IsVisible())

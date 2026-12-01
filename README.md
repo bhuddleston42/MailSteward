@@ -6,6 +6,7 @@ Review what to send to your bank alt or profession contacts from Daylight’s Se
 
 - Uses Bag Steward’s shared Keep / Vendor / Auction / Bank decisions, including its configurable auction threshold.
 - Keeps protected carried items unchecked and lets you review or change their storage choice.
+- Keeps eligible recommendations selected through refreshes and confirmed bank changes while preserving your individual unchecks.
 - Asks before saving a new mail recipient as your bank alt. Recent-recipient history stays separate from bank routing.
 - When the To field and bank alt differ, asks whether to set the new bank alt and review the list, use the shown recipients, or cancel.
 - Fills a blank subject automatically, including after sending a batch.
