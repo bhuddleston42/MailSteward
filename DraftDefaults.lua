@@ -59,6 +59,80 @@ local function queueFill()
     end)
 end
 
+local function sameName(a,b)
+    return (ns.Config.Clean(a) or ""):lower()==(ns.Config.Clean(b) or ""):lower()
+end
+
+local function context()
+    return ns.Util and ns.Util.RealmKey and ns.Util.RealmKey() or ""
+end
+
+local function stillCurrent(data)
+    if context()~=data.context or not sameName(ns.Config.BankAlt(),data.current) then return false end
+    if data.mismatch then
+        local send=DaylightUI and DaylightUI.Mail and DaylightUI.Mail.Send
+        local to=send and send.page and send.page.to
+        if not to or not sameName(to:GetText(),data.name) then return false end
+    end
+    return true
+end
+
+local function changedWhileAsking()
+    if ns.Print then ns.Print("The recipient or bank setting changed. Review the recipients again.") end
+end
+
+local function setConfirmed(_,data)
+    if not data or not stillCurrent(data) then changedWhileAsking();return end
+    -- This is the only inferred-recipient bank write: the user clicked Set bank alt.
+    ns.Config.SetBankAlt(data.name)
+    queueFill()
+    if data.onSet then data.onSet() end
+end
+
+local function useShown(_,data)
+    if not data or not stillCurrent(data) then changedWhileAsking();return end
+    if data.onKeep then data.onKeep() end
+end
+
+local function askBank(name,mismatch,onKeep,onSet)
+    name=ns.Config.Clean(name)
+    local bank=ns.Config.BankAlt()
+    if not name or name=="" or sameName(name,bank) then return false end
+    if sameName(name,ns.PlayerName()) then
+        if mismatch and ns.Print then ns.Print("The To field is this character. Choose a recipient or clear it before sending selected items.") end
+        return mismatch==true
+    end
+    -- Do not guess a surname or silently save an incomplete recipient.
+    if not name:find("%S+%s+%S+") then
+        if mismatch and ns.Print then ns.Print("Enter the full recipient name before choosing a bank alt.") end
+        return mismatch==true
+    end
+    if not (StaticPopupDialogs and StaticPopup_Show) then
+        if ns.Print then ns.Print("Open Mail Steward Settings to choose the bank alt explicitly.") end
+        return mismatch==true
+    end
+    local key=mismatch and "MAILSTEWARD_BANK_MISMATCH" or "MAILSTEWARD_BANK_CHOICE"
+    if not StaticPopupDialogs[key] then
+        StaticPopupDialogs[key]={text="%s",button1="Set bank alt",button2=mismatch and "Cancel" or "Keep current",
+            button3=mismatch and "Use shown recipients" or nil,OnAccept=setConfirmed,OnAlt=useShown,
+            timeout=0,whileDead=false,hideOnEscape=true,preferredIndex=3}
+    end
+    local text="Set "..name.." as your bank alt?\n\nCurrent bank alt: "..(bank or "None selected")..
+        "\nThis changes Mail Steward's default routing for this realm and faction."
+    if mismatch then
+        text="The To field and Mail Steward's bank alt differ.\n\n"..text..
+            "\n\nSet bank alt updates the list for review. Use shown recipients keeps the bank setting and sends to the recipients listed in Mail Steward."
+    end
+    StaticPopup_Show(key,text,nil,{name=name,current=bank,context=context(),mismatch=mismatch,
+        onKeep=onKeep,onSet=onSet})
+    return true
+end
+
+function ns.ConfirmOutgoingRecipient(draft,onKeep,onSet)
+    if not draft or not draft.to or draft.to=="" or sameName(draft.to,ns.Config.BankAlt()) then return false end
+    return askBank(draft.to,true,onKeep,onSet)
+end
+
 local installed, mailerHooked
 local function install()
     local mail = DaylightUI and DaylightUI.Mail
@@ -78,12 +152,13 @@ local function install()
             if not ns.Mailer.Busy() then queueFill() end
         end)
     end
-    -- Daylight calls Remember only when a manual mail succeeds, not on an attempt
-    -- or on Outgoing Mail's separate profession-route batches.
+    -- Recent-recipient history is separate from bank routing. Ask before saving
+    -- a different successful manual recipient as the bank alt; never infer consent.
     hooksecurefunc(send, "Remember", function(name)
-        name = ns.Config.Clean(name)
-        local own = ns.PlayerName()
-        if name and (not own or name:lower() ~= own:lower()) then ns.Config.SetBankAlt(name) end
+        if not ns.Mailer.Busy() and not ns.rememberingOutgoingBatch
+            and not (send.state and send.state.reply) and not (mail.Window and mail.Window.replyTo) then
+            askBank(name,false)
+        end
         -- Daylight clears the successful letter after Remember returns.
         queueFill()
     end)

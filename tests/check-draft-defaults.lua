@@ -22,6 +22,10 @@ function hooksecurefunc(owner,key,fn)
 end
 local events,bank,history,busy={},{}, {"Previous Alt"},false
 bank=nil
+StaticPopupDialogs={}
+local popup,popupCount
+popupCount=0
+function StaticPopup_Show(key,text,_,data)popup={key=key,text=text,data=data};popupCount=popupCount+1;return popup end
 local pane={to=box(),subject=box(),body=box()}
 function pane:IsVisible()return true end
 local send={page=pane,state={},Recent=function()return history end,Remember=function(name)history={name}end,Fill=function()end,
@@ -30,9 +34,11 @@ DaylightUI={Mail={Send=send,Window={}}}
 local timers,changed={},nil
 C_Timer={After=function(_,fn)timers[#timers+1]=fn end}
 local function drain()local run=timers;timers={};for _,fn in ipairs(run)do fn()end end
-local ns={Mailer={SUBJECT="Outgoing Mail",Busy=function()return busy end},
+local realm="Fixture|Horde"
+local writes=0
+local ns={Util={RealmKey=function()return realm end},Mailer={SUBJECT="Outgoing Mail",Busy=function()return busy end},
     Config={BankAlt=function()return bank end,Clean=function(name)return type(name)=="string" and name:match("^%s*(.-)%s*$") or nil end,
-        SetBankAlt=function(name)bank=name end},PlayerName=function()return "My Character"end,
+        SetBankAlt=function(name)writes=writes+1;bank=name end},PlayerName=function()return "My Character"end,
     On=function(event,fn)events[event]=fn end}
 ns.Mailer.OnChanged=function(fn)changed=fn end
 assert(loadfile(source.."/DraftDefaults.lua"))("DaylightOutgoingMail",ns)
@@ -44,14 +50,21 @@ pane.to:SetText("New Recipient")
 check(not ns.IsOutgoingDefault(pane.to),"editing a recipient makes it a real draft")
 send.Fill(pane)
 check(pane.to:GetText()=="New Recipient","reopening preserves a recipient the user typed")
-check(bank==nil,"typing or opening does not change the remembered successful bank recipient")
+check(bank==nil,"typing or opening does not choose a bank recipient")
 send.Remember("New Recipient")
 drain()
-check(bank=="New Recipient","Daylight's successful-send callback remembers the recipient across characters")
+check(bank==nil and history[1]=="New Recipient","successful manual mail updates recent history without assigning a bank alt")
+check(popup and popup.text:find("New Recipient",1,true) and popup.text:find("None selected",1,true),"first bank suggestion asks and names its proposed recipient")
+StaticPopupDialogs[popup.key].OnAccept(nil,popup.data)
+check(bank=="New Recipient" and writes==1,"only explicit Set bank alt saves the proposed recipient")
 pane.to:SetText("");send.Fill(pane)
 check(pane.to:GetText()=="New Recipient","the next blank form uses the last successful recipient")
 bank="Bank Changed";send.Fill(pane)
 check(pane.to:GetText()=="Bank Changed","a still-automatic default follows an updated bank choice")
+send.Remember("Ordinary Alt");drain()
+check(bank=="Bank Changed" and history[1]=="Ordinary Alt","mailing another character cannot replace an explicitly selected bank alt")
+pane.to:SetText("");send.Fill(pane)
+check(pane.to:GetText()=="Bank Changed","the configured bank destination stays authoritative over recent recipients")
 pane.subject:SetText("My subject");send.Fill(pane)
 check(pane.subject:GetText()=="My subject" and not ns.IsOutgoingDefault(pane.subject),"custom subjects stay intact")
 ns.ClearOutgoingDefaults()
@@ -97,4 +110,48 @@ pane.subject:UserText(pane.subject:GetText())
 check(not ns.IsOutgoingDefault(pane.subject),"an actual user edit retaining the subject still protects the draft")
 deferred=false;send.Clear();drain()
 check(ns.IsOutgoingDefault(pane.to) and ns.IsOutgoingDefault(pane.subject),"repeated Clear never creates a draft from defaults")
-print("Passed "..checks.." outgoing mail draft-default checks.")
+bank="Barmooney Kal";local countBefore=popupCount;local writesBefore=writes
+send.Remember("Baraella Kal")
+check(bank=="Barmooney Kal" and writes==writesBefore and popupCount==countBefore+1,"ordinary recipient cannot silently replace the Horde bank alt")
+check(popup.text:find("Baraella Kal",1,true) and popup.text:find("Barmooney Kal",1,true),"question identifies both proposed and current bank names")
+local declined=popup
+check(StaticPopupDialogs[declined.key].button2=="Keep current" and bank=="Barmooney Kal","declining or dismissing an ordinary suggestion keeps the setting")
+pane.to:UserText("Barmooney Kal");bank="Baraella Kal"
+local continued,reviewed=0,0
+local function mismatch()
+    return ns.ConfirmOutgoingRecipient({to=pane.to:GetText()},function()continued=continued+1 end,function()reviewed=reviewed+1 end)
+end
+check(mismatch() and continued==0 and reviewed==0 and bank=="Baraella Kal","To/bank mismatch asks before sending or writing settings")
+check(popup.key=="MAILSTEWARD_BANK_MISMATCH" and StaticPopupDialogs[popup.key].button3=="Use shown recipients","mismatch offers explicit current routing separately from saving a bank alt")
+local pending=popup
+check(StaticPopupDialogs[pending.key].button2=="Cancel" and StaticPopupDialogs[pending.key].hideOnEscape,"Cancel and Escape cannot send or save")
+StaticPopupDialogs[pending.key].OnAlt(nil,pending.data)
+check(continued==1 and reviewed==0 and bank=="Baraella Kal","Use shown recipients continues without altering the bank alt")
+mismatch();pending=popup
+StaticPopupDialogs[pending.key].OnAccept(nil,pending.data)
+check(bank=="Barmooney Kal" and reviewed==1 and continued==1,"Set bank alt updates preview for review without sending")
+local writesAfter=writes
+StaticPopupDialogs[pending.key].OnAccept(nil,pending.data)
+check(writes==writesAfter,"a repeated stale confirmation cannot write again")
+countBefore=popupCount
+check(not mismatch() and popupCount==countBefore,"matching To and bank destination needs no question")
+bank="Original Bank";pane.to:UserText("Different Recipient");mismatch();pending=popup
+pane.to:UserText("Changed Recipient")
+StaticPopupDialogs[pending.key].OnAccept(nil,pending.data)
+StaticPopupDialogs[pending.key].OnAlt(nil,pending.data)
+check(bank=="Original Bank" and continued==1,"changed To invalidates both confirmation actions")
+mismatch();pending=popup;bank="User Chosen Bank"
+StaticPopupDialogs[pending.key].OnAccept(nil,pending.data)
+check(bank=="User Chosen Bank","a newer explicit bank setting cannot be overwritten by an old question")
+mismatch();pending=popup;realm="Another Realm|Alliance"
+StaticPopupDialogs[pending.key].OnAccept(nil,pending.data)
+check(bank=="User Chosen Bank","switching realm/faction invalidates a pending bank question")
+realm="Fixture|Horde";countBefore=popupCount
+busy=true;send.Remember("Batch Recipient");busy=false
+ns.rememberingOutgoingBatch=true;send.Remember("Late Batch Recipient");ns.rememberingOutgoingBatch=nil
+send.state.reply=1;send.Remember("Reply Recipient");send.state.reply=nil
+send.Remember("My Character");send.Remember(bank)
+check(popupCount==countBefore and bank=="User Chosen Bank","batch bookkeeping, replies, self and existing bank do not propose new bank settings")
+pane.to:UserText("My Character");continued=0
+check(mismatch() and continued==0 and bank=="User Chosen Bank","an invalid self-recipient mismatch cannot silently send using the bank instead")
+print("Passed "..checks.." draft-default and explicit bank-recipient confirmation checks.")

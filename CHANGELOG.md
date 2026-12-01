@@ -1,3 +1,9 @@
+## 1.2.1
+
+- Ask before saving a new ordinary mail recipient as the bank alt. Recent-recipient history no longer silently changes bank routing.
+- When the To field and bank alt differ, Send selected asks whether to set the new bank alt and review, use the shown recipients, or cancel.
+- Preserve existing settings until an explicit choice. Reject stale confirmations if the recipient, realm/faction or bank setting changes while the question is open.
+
 ## 1.2.0
 
 - Use existing draft attachments instead of requiring you to remove them before Send selected.

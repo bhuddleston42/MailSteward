@@ -173,7 +173,10 @@ for _,key in ipairs({"to","subject","body","gold","silver","copper"})do
     page[key]={value="",GetText=function(self)return self.value end,SetText=function(self,v)self.value=v end}
 end
 local remembered={}
-DaylightUI={Mail={Send={page=page,state={},Remember=function(to)remembered[#remembered+1]=to end}}}
+DaylightUI={Mail={Send={page=page,state={},Remember=function(to)
+    assert(ns.rememberingOutgoingBatch,"batch bookkeeping must never infer a new bank-alt choice")
+    remembered[#remembered+1]=to
+end}}}
 assert(loadfile((arg[1] or ".").."/Draft.lua"))("DaylightOutgoingMail",ns)
 local outgoing={}
 SendMail=function(to,subject,body)sent=sent+1;outgoing[#outgoing+1]={to=to,subject=subject,body=body,count=#attachments}end

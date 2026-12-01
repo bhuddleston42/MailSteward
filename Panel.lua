@@ -59,7 +59,7 @@ local function selected(row)
     return not selectionEdited and row.advice == ""
 end
 
-local function send()
+local function send(useShownRecipients)
     if mailer.Busy() then mailer.RequestStop("stopped by you"); return end
     if not frame:IsVisible() or not ns.DaylightSendTab() then return end
     local draft, why = ns.ReadOutgoingDraft()
@@ -97,6 +97,14 @@ local function send()
         items[#items+1] = part
     end
     if #items == 0 then return end
+    if useShownRecipients~=true and ns.ConfirmOutgoingRecipient and ns.ConfirmOutgoingRecipient(draft,
+        function()send(true)end,function()
+            note="Bank alt updated. Review the recipients before sending."
+            refresh()
+        end) then
+        note="The To field and bank alt differ. Choose the recipients before sending."
+        render();return
+    end
     note = nil
     mailer.Start(items, bank, settings, draft)
     note = mailer.Status()

@@ -66,6 +66,11 @@ function ns.CompleteOutgoingDraft(draft)
     local send, page = compose()
     for _, key in ipairs(fields) do if page[key] then page[key]:SetText("") end end
     if send and send.state then send.state.previousItem=nil; send.state.reply=nil end
-    if send and send.Remember then send.Remember(draft.to) end
+    if send and send.Remember then
+        ns.rememberingOutgoingBatch=true
+        local ok,why=pcall(send.Remember,draft.to)
+        ns.rememberingOutgoingBatch=nil
+        if not ok then error(why,0) end
+    end
     return true
 end

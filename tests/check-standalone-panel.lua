@@ -116,6 +116,10 @@ ns.PlayerName=function()return "Current Character"end
 ns.Mailer.SUBJECT="Outgoing Mail"
 local compose=DaylightUI.Mail.Send
 compose.state={};compose.Fill=noop;compose.Remember=noop
+StaticPopupDialogs={}
+local bankPopup
+function StaticPopup_Show(key,text,_,data)bankPopup={key=key,text=text,data=data};return bankPopup end
+ns.Config.SetBankAlt=function(name)bank=name end
 compose.Clear=function()for _,key in ipairs({"to","subject","body","gold","silver","copper"})do pane[key]:SetText("")end end
 function hooksecurefunc(owner,key,fn)local before=owner[key];owner[key]=function(...)local result=before(...);fn(...);return result end end
 assert(loadfile(arg[1].."/DraftDefaults.lua"))("DaylightOutgoingMail",ns)
@@ -153,6 +157,10 @@ local before = #sent
 for _, field in ipairs({"to","subject","body","gold","silver","copper"}) do
     local value = field=="to" and "Someone Else" or field=="subject" and "Draft subject" or field=="body" and "Draft body" or "4"
     pane[field]:SetText(value); click(f.send)
+    if field=="to" then
+        assert(#sent==before and bankPopup.key=="MAILSTEWARD_BANK_MISMATCH","recipient mismatch must ask before sending")
+        StaticPopupDialogs[bankPopup.key].OnAlt(nil,bankPopup.data)
+    end
     if field=="to" or field=="subject" or field=="body" then
         before=before+1
         assert(#sent==before and sent[#sent].draft.fields[field]==value and pane[field]:GetText()==value,field)
@@ -174,6 +182,18 @@ assert(f.send.text.value:find("Send draft +",1,true) and f.status.value:find("4 
 click(f.send)
 assert(#sent[#sent].draft.stacks==4 and sent[#sent].draft.to==bank and pane.body:GetText()=="My letter")
 for i=1,4 do draft[i]=nil end
+bank="Baraella Kal";resetVisit();pane.to:SetText("Barmooney Kal")
+local priorSendCount=#sent
+click(f.send)
+assert(#sent==priorSendCount and bank=="Baraella Kal","To/bank mismatch never silently sends or changes the setting")
+StaticPopupDialogs[bankPopup.key].OnAccept(nil,bankPopup.data)
+assert(bank=="Barmooney Kal" and #sent==priorSendCount and f.status.value:find("Review",1,true),"explicit bank confirmation refreshes the preview and waits for review")
+for _,row in ipairs(f.rows)do
+    if row.row and row.row.item.itemID==2 then assert(row.row.to=="Barmooney Kal","fallback route uses only the bank the user confirmed")end
+    if row.row and row.row.item.itemID==1 then assert(row.row.to=="Zed","explicit profession route remains separate from bank routing")end
+end
+click(f.send)
+assert(#sent==priorSendCount+1 and sent[#sent].alt=="Barmooney Kal","the next deliberate send uses the confirmed bank without asking again")
 busy=true; click(f.send); assert(stops==1)
 pane:Hide(); assert(stops==2 and not f:IsVisible() and not ns.DaylightSendTab())
 busy=false; pane:Show(); assert(ns.DaylightSendTab() and f:IsVisible())
