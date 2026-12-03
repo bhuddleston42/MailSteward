@@ -37,6 +37,7 @@ Mailer.RESERVE = 500 -- copper the player keeps after postage: 5s
 local state = { busy = false, run = 0 }
 Mailer.state = state
 local changed, sent = ns.Util.Signal("mailer changed"), ns.Util.Signal("mailer sent")
+local confirmed = ns.Util.Signal("mailer mail confirmed")
 
 local Util = ns.Util
 local call = Util.Call
@@ -60,6 +61,7 @@ Mailer.OnChanged = changed.Add
 
 --- fn(mailsSent) once a send run has mailed everything it planned.
 Mailer.OnSent = sent.Add
+Mailer.OnMailSent = confirmed.Add
 local function notify() changed.Fire() end
 
 local function setStatus(text, ...)
@@ -480,6 +482,7 @@ local function sendMail(index)
     local subject = mail.draft and mail.draft.subject or Mailer.Subject(state.mails, index)
     if not subject or subject=="" then subject=Mailer.Subject(state.mails,index) end
     mail.subject = subject
+    if ns.CaptureOutgoingMail then ns.CaptureOutgoingMail(mail) end
     local ok, err = pcall(SendMail, mail.to, subject, mail.draft and mail.draft.body or "")
     ns.Log.Add("mailer", "SendMail %q to %s with %d stacks: %s", subject, tostring(mail.to), n, ok and "called" or tostring(err))
     if not ok then return Mailer.Stop("SendMail failed: " .. tostring(err)) end
@@ -557,6 +560,7 @@ function Mailer.Start(items, bankAlt, settings, draft)
     state.busy, state.mails, state.bankAlt, state.settings = true, mails, bankAlt, settings
     state.form=draft
     state.sent, state.stacks, state.skipped, state.waiting = 0, 0, 0, nil
+    state.lastConfirmed=nil
     state.stayed, state.receipt, state.stopRequested, state.pending = {}, nil, nil, nil
     ns.Log.Add("mailer", "start: %d mail(s) to %s", #mails, Mailer.Recipients(mails))
     sendNext(1)
@@ -589,14 +593,27 @@ end
 
 -- A mail the game confirmed: counted, remembered (`mailed`), logged (the mail ledger) and, for a
 -- guild rule's, counted for the guild.
+function Mailer.RefreshSentForm(mail)
+    if state.lastConfirmed~=mail or state.waiting or state.attaching or not ns.CompleteOutgoingMail then return end
+    if ns.CompleteOutgoingMail(mail) then
+        state.form={fields=ns.OutgoingDraftFields(),money=0,cod=0,autoSubject=true}
+        return true
+    end
+end
+
 local function credit(mail)
     state.sent = state.sent + 1
     state.stacks = state.stacks + #mail.attached
     mail.sent = true
+    state.lastConfirmed=mail
     record(mail)
-    if mail.draft and ns.CompleteOutgoingDraft and ns.CompleteOutgoingDraft(mail.draft) then
+    local cleaned
+    if ns.CompleteOutgoingMail then cleaned=ns.CompleteOutgoingMail(mail)
+    elseif mail.draft and ns.CompleteOutgoingDraft then cleaned=ns.CompleteOutgoingDraft(mail.draft) end
+    if cleaned then
         state.form={fields=ns.OutgoingDraftFields(),money=0,cod=0,autoSubject=true}
     end
+    confirmed.Fire(mail)
 end
 
 ns.On("MAIL_SEND_SUCCESS", function()

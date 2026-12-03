@@ -2,7 +2,7 @@
 ## Title: Mail Steward
 ## Notes: Review suggested stacks and send chosen items to your bank alt or profession contacts from Daylight's mailbox.
 ## Author: Baraius
-## Version: 1.2.3
+## Version: 1.2.4
 ## X-Curse-Project-ID: 1836108
 ## Dependencies: DaylightUI
 ## OptionalDeps: BagSteward, ItemTree, Auctionator, TradeSkillMaster, DisenchantValue, Disenchantry

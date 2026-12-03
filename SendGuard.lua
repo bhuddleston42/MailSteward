@@ -92,6 +92,22 @@ local function install()
 end
 
 ns.Mailer.OnChanged(queuePaint)
+if ns.Mailer.OnMailSent then ns.Mailer.OnMailSent(function(mail)
+    completed=true
+    -- Native Daylight's MAIL_SEND_SUCCESS handler returns early for external
+    -- sends. Rebuild its item tiles/postage after the client's event settles.
+    -- This never calls Clear or detaches anything from a newer manual draft.
+    C_Timer.After(0,function()
+        if ns.Mailer.RefreshSentForm then ns.Mailer.RefreshSentForm(mail) end
+        local send=native()
+        if send and send.page then
+            if ns.PrepareOutgoingRefresh then ns.PrepareOutgoingRefresh(mail) end
+            if send.Render then send.Render(send.page) end
+            if ns.FillOutgoingDefaults then ns.FillOutgoingDefaults(send.page) end
+            paint()
+        end
+    end)
+end) end
 ns.Mailer.OnSent(function(count)
     if not count or count <= 0 then return end
     completed = true

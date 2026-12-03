@@ -1,9 +1,85 @@
 local _, ns = ...
 -- The compose form is input to the batch, not an obstacle to it.
 local fields = {"to", "subject", "body", "gold", "silver", "copper"}
+local revisions = setmetatable({}, {__mode="k"})
 local function compose()
     local mail = DaylightUI and DaylightUI.Mail
     return mail and mail.Send, mail and mail.Send and mail.Send.page
+end
+
+local function revision(page)
+    local tracked = revisions[page]
+    if not tracked then
+        tracked={value=0};revisions[page]=tracked
+        for _,key in ipairs(fields) do
+            local field=key
+            local box=page[key]
+            if box and box.HookScript then
+                box:HookScript("OnTextChanged",function(_,userInput)
+                    if userInput then
+                        tracked.value=tracked.value+1
+                        if field=="subject" then
+                            tracked.subjectRevision=tracked.value
+                            tracked.subjectText=box:GetText() or ""
+                        end
+                    end
+                end)
+            end
+        end
+    end
+    return tracked.value
+end
+
+-- Capture the actual composer just before dispatch, including Daylight's item
+-- subject. The original batch draft can predate that automatic subject change.
+function ns.CaptureOutgoingMail(mail)
+    local send,page=compose()
+    local values=ns.OutgoingDraftFields()
+    if not page or not values then return end
+    local automatic=values.subject=="" or send.state and values.subject==send.state.previousItem
+        or ns.IsOutgoingDefault and ns.IsOutgoingDefault(page.subject)
+    local own=mail.draft~=nil
+    if not own then
+        own=not values.body:find("%S")
+        for _,key in ipairs({"to","subject"}) do
+            if values[key]:find("%S") and not (key=="subject" and automatic)
+                and not (ns.IsOutgoingDefault and ns.IsOutgoingDefault(page[key])) then own=false end
+        end
+    end
+    local window=DaylightUI.Mail.Window
+    mail.composeSent={fields=values,to=mail.to,money=ns.Util.Call(GetSendMailMoney) or 0,
+        cod=ns.Util.Call(GetSendMailCOD) or 0,autoSubject=automatic,revision=revision(page),page=page,owned=own,
+        reply=send.state and send.state.reply,windowReply=window and window.replyTo}
+end
+
+function ns.CompleteOutgoingMail(mail)
+    local snapshot=mail.composeSent
+    local send,page=compose()
+    local window=DaylightUI and DaylightUI.Mail and DaylightUI.Mail.Window
+    if not snapshot or snapshot.cleaned or not snapshot.owned or snapshot.page~=page
+        or revision(page)~=snapshot.revision or not ns.OutgoingDraftMatches(snapshot)
+        or (send.state and send.state.reply)~=snapshot.reply
+        or (window and window.replyTo)~=snapshot.windowReply then return end
+    -- A newly attached draft must not be cleared by the previous letter's success.
+    for index=1,ATTACHMENTS_MAX_SEND or ns.Mailer.PER_MAIL do
+        if ns.Util.Call(GetSendMailItem,index) then return end
+    end
+    if not ns.CompleteOutgoingDraft(snapshot) then return end
+    snapshot.cleaned=true
+    return true
+end
+
+function ns.PrepareOutgoingRefresh(mail)
+    local snapshot=mail.composeSent
+    local send,page=compose()
+    local tracked=page and revisions[page]
+    -- A deliberate subject edit can equal the old automatic item title. Keep
+    -- the native renderer from mistaking that newer choice for its old title.
+    if snapshot and snapshot.page==page and tracked and tracked.subjectRevision
+        and tracked.subjectRevision>snapshot.revision
+        and page.subject:GetText()==tracked.subjectText and send.state then
+        send.state.previousItem=nil
+    end
 end
 
 function ns.OutgoingDraftFields()

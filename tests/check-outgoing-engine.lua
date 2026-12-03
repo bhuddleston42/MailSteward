@@ -179,7 +179,15 @@ DaylightUI={Mail={Send={page=page,state={},Remember=function(to)
 end}}}
 assert(loadfile((arg[1] or ".").."/Draft.lua"))("DaylightOutgoingMail",ns)
 local outgoing={}
-SendMail=function(to,subject,body)sent=sent+1;outgoing[#outgoing+1]={to=to,subject=subject,body=body,count=#attachments}end
+local confirmations=0
+m.OnMailSent(function(mail)
+    assert(mail.sent and mail.composeSent,"confirmation must carry the dispatched composer snapshot")
+    confirmations=confirmations+1
+end)
+SendMail=function(to,subject,body)
+    assert(m.state.mails[m.state.waiting].composeSent,"capture the actual form before dispatch")
+    sent=sent+1;outgoing[#outgoing+1]={to=to,subject=subject,body=body,count=#attachments}
+end
 local function prepare(n,to)
     m.Stop("reset");timers={};attachments={};outgoing={}
     for _,box in pairs(page)do box:SetText("")end
@@ -187,7 +195,9 @@ local function prepare(n,to)
     for i=1,n do attachments[i]=item(800+i,20)end
 end
 local function complete()
+    local before=confirmations
     attachments={};ns.Fire("MAIL_SEND_SUCCESS");drain()
+    assert(confirmations==before+1,"one native refresh notification per confirmed letter")
 end
 prepare(4)
 local draft=assert(ns.ReadOutgoingDraft())

@@ -1,3 +1,9 @@
+## 1.2.4
+
+- Refresh Daylight's attachment tiles and postage after each confirmed batch letter, removing the stale display of items already sent.
+- Clear unchanged sent fields using the actual composer state at dispatch, including automatic item subjects. Preserve newer edits, replies and attachments.
+- Keep the main Send protection active after confirmed sends, including late success following Stop.
+
 ## 1.2.3
 
 - Show Sending / Already sent on the main mail Send button while Mail Steward owns the batch or has just sent it.
