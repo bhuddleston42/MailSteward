@@ -1,3 +1,9 @@
+## 1.2.3
+
+- Show Sending / Already sent on the main mail Send button while Mail Steward owns the batch or has just sent it.
+- Prevent a second empty letter from automatic recipient/subject placeholders after a successful batch. New attachments, money, replies and authored drafts remain available normally.
+- Keep the completed-batch guidance visible after attachment/default refreshes. Send selected still sends the batch itself.
+
 ## 1.2.2
 
 - Fix all recommended stacks becoming unchecked after a bank-recipient change or refreshed advice following one checkbox edit.

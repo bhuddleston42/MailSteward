@@ -12,12 +12,15 @@ Review what to send to your bank alt or profession contacts from Daylight’s Se
 - Fills a blank subject automatically, including after sending a batch.
 - Combines an existing mail with selected stacks for the same recipient, keeping its attachments, subject and letter text. Overflow and other recipients get separate mails.
 - Sends selected whole stacks after your click, with recipient and slot checks, postage protection, Stop, and a receipt.
+- Shows Sending / Already sent on Daylight's main Send button to prevent an extra empty letter after the batch. New attachments, money, replies and authored drafts remain available normally.
 
 ## Requirements and setup
 
 For WoW Forever. Requires [DaylightUI](https://www.curseforge.com/wow/addons/daylightui). Install [Bag Steward](https://www.curseforge.com/wow/addons/bag-steward) and [ItemTree](https://www.curseforge.com/wow/addons/itemtree) for the shared item advice.
 
 Open a mailbox and select Send Mail, then click Mail Steward. Use `/outmail` or `/om` for settings away from a mailbox. Routing and Settings are available in the panel.
+
+**Send selected sends the batch automatically.** Wait for its receipt; no second press of Daylight's main Send button is needed. To send another manual letter afterward, attach its items, add money, or write the new draft.
 
 ## Credits and feedback
 

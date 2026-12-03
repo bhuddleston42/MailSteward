@@ -143,6 +143,7 @@ render = function()
     frame.send.text:SetText(busy and "Stop" or (draftCount>0 and ("Send draft + "..count) or ("Send selected (" .. count .. ")")))
     frame.send:SetEnabled(canSend and (busy or count > 0) and not mailer.Stopping())
     frame.status:SetText(note or (busy and mailer.Status()) or
+        (ns.OutgoingBatchMessage and ns.OutgoingBatchMessage()) or
         (not canSend and "Open Send Mail to send selected stacks.") or
         (#preview == 0 and "No stacks to mail under your routing rules.") or
         (count == 0 and "Select a stack to include it in this mailing.") or
