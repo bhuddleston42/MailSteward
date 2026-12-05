@@ -1,3 +1,10 @@
+## 1.3.0
+
+- Make Daylight optional. Mail Steward now opens beside the standard mailbox, including ForeverForge setups, as well as Daylight's mailbox.
+- Provide independent review/settings controls without enabling or manufacturing a UI-suite dependency.
+- Preserve draft combining, explicit bank-recipient confirmation, newer edits and the main Send guard in both integrations. Native reply identity is retained for the draft's first letter.
+- Add conditional short commands `/ms`, `/om` and `/mst`, keeping `/outmail` available.
+
 ## 1.2.4
 
 - Refresh Daylight's attachment tiles and postage after each confirmed batch letter, removing the stale display of items already sent.

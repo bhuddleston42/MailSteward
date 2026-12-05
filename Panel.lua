@@ -1,5 +1,5 @@
 local _, ns = ...
-local api, mailer = DaylightUI.API, ns.Mailer
+local api, mailer = ns.UI or DaylightUI.API, ns.Mailer
 local frame, page, preview, choices, note = nil, 1, {}, {}, nil
 local excluded, PAGE = {}, 6
 local render, refresh
@@ -7,6 +7,11 @@ local reasons = {ah="Auction", de="Disenchant", bank="Bank", vendor="Vendor", fr
     ["return"]="Return to sender", noprice="Bank for pricing", payback="Payback"}
 
 local function sendPage()
+    if ns.Compose then
+        local send,host=ns.Compose()
+        if send and host and host.Window then return send.page,host.Window.frame end
+        return
+    end
     local mail = DaylightUI.Mail
     if DaylightUI.mailOwnWindow and mail and mail.Send and mail.Window then
         return mail.Send.page, mail.Window.frame
@@ -282,7 +287,7 @@ local function install()
     local pane, anchor = sendPage()
     if not pane or not anchor or launcherPage == pane then return end
     launcherPage = pane
-    local launcher = button(pane,"Mail Steward",124,25,function()
+    local launcher = button(pane.frame or pane,"Mail Steward",124,25,function()
         if frame and frame:IsVisible() then frame:Hide() else show() end
     end)
     launcher:SetPoint("TOPLEFT",anchor,"TOPRIGHT",8,-4)
@@ -311,7 +316,6 @@ ns.Bags.OnInputsChanged(function(_, lazy)
 end)
 mailer.OnChanged(function() note=mailer.Status(); refresh() end)
 SLASH_DAYLIGHTOUTGOINGMAIL1="/outmail"
-SLASH_DAYLIGHTOUTGOINGMAIL2="/om"
 SlashCmdList.DAYLIGHTOUTGOINGMAIL=function()
     if ns.DaylightSendTab() then show() else ns.SettingsUI.Show(UIParent) end
 end
@@ -330,3 +334,62 @@ if broker then
         end,
     })
 end
+
+-- BEGIN STEWARD SHORT COMMANDS 20261203
+do
+    local specs = {{target="DAYLIGHTOUTGOINGMAIL",aliases={"/ms","/om","/mst"},label="Mail Steward",fallback="/outmail"}}
+    local function occupied(alias)
+        local upper=alias:upper()
+        for _,name in ipairs({"hash_SlashCmdList","hash_EmoteTokenList","hash_ChatTypeInfoList"}) do
+            local cache=_G[name]
+            if type(cache)=="table" and cache[upper]~=nil then return true end
+        end
+        -- Pending addon aliases and native secure/emote aliases may not yet
+        -- have been imported into the client's dispatch caches.
+        for name,value in pairs(_G) do
+            if type(name)=="string" and (name:match("^SLASH_") or name:match("^EMOTE%d+_CMD%d+$"))
+                and type(value)=="string" and not (issecretvalue and issecretvalue(value))
+                and value:lower()==alias then return true end
+        end
+        return false
+    end
+    local done=false
+    local function register()
+        if done then return end
+        done=true
+        for _,spec in ipairs(specs) do
+            local handler=SlashCmdList[spec.target]
+            if type(handler)~="function" and type(hash_SlashCmdList)=="table" then
+                handler=hash_SlashCmdList[spec.fallback:upper()]
+            end
+            -- An intentionally inactive companion must stay inactive.
+            if type(handler)=="function" then
+                local key="STEWARD_SHORT_"..spec.target
+                local index,first=1,nil
+                for _,alias in ipairs(spec.aliases) do
+                    if not occupied(alias) then
+                        _G["SLASH_"..key..index]=alias
+                        first=first or alias;index=index+1
+                    end
+                end
+                if first then
+                    -- Globals precede the handler: native SlashCmdList may
+                    -- import aliases immediately through its metatable.
+                    SlashCmdList[key]=handler
+                    if spec.chosen then spec.chosen(first) end
+                elseif #spec.fallback>4 then
+                    print(spec.label..": short commands are in use; use "..spec.fallback..".")
+                end
+            end
+        end
+    end
+    local frame=CreateFrame("Frame")
+    frame:RegisterEvent("PLAYER_LOGIN")
+    frame:SetScript("OnEvent",function(self)
+        self:UnregisterEvent("PLAYER_LOGIN")
+        C_Timer.After(0,register)
+    end)
+    if IsLoggedIn and IsLoggedIn() then C_Timer.After(0,register) end
+end
+-- END STEWARD SHORT COMMANDS 20261203
+

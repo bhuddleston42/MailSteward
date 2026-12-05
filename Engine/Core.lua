@@ -1,8 +1,8 @@
 local addon, ns = ...
-ns.NAME, ns.VERSION = addon, "1.2.2"
+ns.NAME, ns.VERSION = addon, "1.3.0"
 
 function ns.Print(message)
-    print("|cff56d9f7Daylight Outgoing Mail|r: " .. tostring(message))
+    print("|cff56d9f7Mail Steward|r: " .. tostring(message))
 end
 
 local accountFields = { "settings", "bankAlts", "names", "realms", "routes", "pins", "characters",

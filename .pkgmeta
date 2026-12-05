@@ -10,8 +10,7 @@ ignore:
   - tests
   - tools
   - assets
-required-dependencies:
-  - daylightui
 optional-dependencies:
+  - daylightui
   - bag-steward
   - itemtree

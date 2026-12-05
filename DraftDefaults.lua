@@ -1,6 +1,11 @@
 local _, ns = ...
 -- Companion hooks only: Daylight owns the form, send validation and reply handling.
 local defaults, hooked, applying = {}, {}, false
+local function compose()
+    if ns.Compose then return ns.Compose() end
+    local mail=DaylightUI and DaylightUI.Mail
+    return mail and mail.Send,mail
+end
 
 function ns.IsOutgoingDefault(box)
     return box and defaults[box] ~= nil and box:GetText() == defaults[box]
@@ -35,8 +40,7 @@ function ns.ClearOutgoingDefaults()
 end
 
 function ns.FillOutgoingDefaults(page)
-    local mail = DaylightUI and DaylightUI.Mail
-    local send = mail and mail.Send
+    local send,mail=compose()
     page = page or send and send.page
     if not page or ns.Mailer.Busy() or (send and send.state and send.state.reply)
         or (mail and mail.Window and mail.Window.replyTo) then return end
@@ -54,7 +58,7 @@ local function queueFill()
     queued = true
     C_Timer.After(0, function()
         queued = false
-        local send = DaylightUI and DaylightUI.Mail and DaylightUI.Mail.Send
+        local send=compose()
         if send and send.page and send.page:IsVisible() then ns.FillOutgoingDefaults(send.page) end
     end)
 end
@@ -70,7 +74,7 @@ end
 local function stillCurrent(data)
     if context()~=data.context or not sameName(ns.Config.BankAlt(),data.current) then return false end
     if data.mismatch then
-        local send=DaylightUI and DaylightUI.Mail and DaylightUI.Mail.Send
+        local send=compose()
         local to=send and send.page and send.page.to
         if not to or not sameName(to:GetText(),data.name) then return false end
     end
@@ -135,8 +139,7 @@ end
 
 local installed, mailerHooked
 local function install()
-    local mail = DaylightUI and DaylightUI.Mail
-    local send = mail and mail.Send
+    local send,mail=compose()
     if not send or not send.page or installed == send then return end
     installed = send
     watch(send.page.to)

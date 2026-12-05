@@ -1,0 +1,186 @@
+local source=arg[1] or "."
+local checks=0
+local function check(ok,why)checks=checks+1;assert(ok,why)end
+local noop=function()end
+local function widget(parent)
+    local w={parent=parent,shown=true,enabled=true,value="",scripts={},width=500}
+    function w:GetScript(k)return self.scripts[k]end
+    function w:SetScript(k,fn)self.scripts[k]=fn end
+    function w:HookScript(k,fn)local old=self.scripts[k];self.scripts[k]=function(...)if old then old(...)end;fn(...)end end
+    function w:SetText(v)self.value=v;if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self,false)end end
+    function w:UserText(v)self.value=v;if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self,true)end end
+    function w:GetText()return self.value end
+    function w:SetShown(v)if self.shown==v then return end;self.shown=v;local fn=self.scripts[v and "OnShow" or "OnHide"];if fn then fn(self)end end
+    function w:Show()self:SetShown(true)end
+    function w:Hide()self:SetShown(false)end
+    function w:IsShown()return self.shown end
+    function w:IsVisible()return self.shown and (not self.parent or self.parent:IsVisible())end
+    function w:IsEnabled()return self.enabled end
+    function w:SetEnabled(v)self.enabled=v end
+    function w:Enable()self:SetEnabled(true)end
+    function w:Disable()self:SetEnabled(false)end
+    function w:GetChecked()return self.checked end
+    function w:SetChecked(v)self.checked=v end
+    function w:SetParent(p)self.parent=p end
+    function w:GetWidth()return self.width end
+    function w:GetHeight()return 32 end
+    function w:GetEffectiveScale()return 1 end
+    function w:GetRight()return 500 end
+    function w:GetLeft()return 0 end
+    function w:SetSize(v)self.width=v end
+    function w:SetFont(font,size)assert(font and size);self.font=font end
+    function w:CreateFontString()return widget(self)end
+    function w:CreateTexture()return widget(self)end
+    function w:GetName()return self.name end
+    return setmetatable(w,{__index=function(_,key)
+        if key:match("^Set") or key:match("^Register") or key:match("^Clear") or key=="Raise" or key=="EnableMouse" or key=="StartMoving" or key=="StopMovingOrSizing" then return noop end
+    end})
+end
+function CreateFrame(_,name,parent)local w=widget(parent);w.name=name;if name then _G[name]=w end;return w end
+UIParent=widget();STANDARD_TEXT_FONT="Fonts\\FRIZQT__.TTF";GameFontNormal={};ChatFontNormal={};UISpecialFrames={};SlashCmdList={};tinsert=table.insert
+local events,timers,changed,sent,confirmed={},{},{},{},{}
+local busy,waiting=false,false
+C_Timer={After=function(_,fn)timers[#timers+1]=fn end}
+local function drain()local n=0;while #timers>0 do n=n+1;assert(n<40,"no polling/paint loop");local q=timers;timers={};for _,fn in ipairs(q)do fn()end end end
+local function event(name,...)for _,fn in ipairs(events[name]or{})do fn(...)end end
+local function signal(list,...)for _,fn in ipairs(list)do fn(...)end end
+function hooksecurefunc(owner,key,fn)
+    if type(owner)=="string" then fn=key;key=owner;owner=_G end
+    local original=assert(owner[key]);owner[key]=function(...)local r=original(...);fn(...);return r end
+end
+local attachments,calls,bankWrites,popups={}, {},0,{}
+local bank
+local function clean(s)return type(s)=="string" and s:match("^%s*(.-)%s*$") or nil end
+local ns={Print=noop,Features={On=function()return true end},Util={Call=function(fn,...)if fn then return fn(...)end end,RealmKey=function()return "test"end},
+    Config={BankAlt=function()return bank end,Clean=clean,SetBankAlt=function(v)bank=v;bankWrites=bankWrites+1 end},PlayerName=function()return "Player Example"end,
+    Bags={OnInputsChanged=noop},Mailer={Busy=function()return busy end,WaitingForConfirmation=function()return waiting end,PER_MAIL=12,
+        OnChanged=function(fn)changed[#changed+1]=fn end,OnSent=function(fn)sent[#sent+1]=fn end,
+        OnMailSent=function(fn)confirmed[#confirmed+1]=fn end,RefreshSentForm=function(mail)return ns.CompleteOutgoingMail(mail)end}}
+-- RefreshSentForm closes over ns only when invoked.
+ns.Mailer.RefreshSentForm=function(mail)return ns.CompleteOutgoingMail(mail)end
+ns.On=function(name,fn)events[name]=events[name] or {};table.insert(events[name],fn)end
+ATTACHMENTS_MAX_SEND=12;ATTACHMENTS_MAX=16;ATTACHMENTS_PER_ROW_SEND=7;ATTACHMENTS_MAX_ROWS_SEND=2
+MAX_COD_AMOUNT=10000;COPPER_PER_GOLD=10000;NORMAL_FONT_COLOR={r=1,g=1,b=1};GRAY_FONT_COLOR={r=.5,g=.5,b=.5};SEND_MAIL="Send"
+GetSendMailItem=function(i)local it=attachments[i];if it then return it.name,it.id,1,it.count,1 end end
+GetSendMailItemLink=function(i)local it=attachments[i];return it and it.link end
+HasSendMailItem=function(i)return attachments[i]~=nil end
+GetSendMailPrice=function()return math.max(1,#attachments)*30 end
+GetSendMailMoney=function()return 0 end;GetSendMailCOD=GetSendMailMoney;GetMoney=function()return 10000 end
+SetSendMailMoney=noop;SetSendMailCOD=noop;SetItemButtonCount=noop;SetItemButtonQuality=noop;MoneyFrame_Update=noop;SetMoneyFrameColor=noop
+MoneyInputFrame_GetCopper=function()return tonumber(SendMailMoneyCopper:GetText()) or 0 end
+MoneyInputFrame_ResetMoney=function()SendMailMoneyGold:SetText("");SendMailMoneyCopper:SetText("")end
+C_Mail={IsCODEnabled=function()return true end};CVarCallbackRegistry={GetCVarValueBool=function()return false end}
+floor=math.floor;min=math.min
+SOUNDKIT={IG_MAINMENU_OPTION_CHECKBOX_ON=1,IG_ABILITY_PAGE_TURN=2};PlaySound=noop
+StaticPopupDialogs={};StaticPopup_Show=function(key,text,_,data)popups[#popups+1]={key=key,data=data,text=text}end
+local function module(name)assert(loadfile(source.."/"..name))("DaylightOutgoingMail",ns)end
+module("Host.lua")
+check(DaylightUI==nil and ns.Compose()==nil,"loads without Daylight or a preloaded Blizzard mailbox")
+local label=ns.UI.Text(UIParent,"title");check(label.font~=nil,"fallback text has a real font")
+local b=ns.UI.Button(UIParent,"Test",24);b.SetOff(true);check(not b:IsEnabled() and b.text:GetText()=="Test","fallback button contract")
+local input=ns.UI.Input(UIParent,{hint="Recipient"});input:SetText("Example Bank");check(input:GetText()=="Example Bank","fallback input contract")
+event("PLAYER_ENTERING_WORLD");drain()
+
+MailFrame=widget(UIParent);SendMailFrame=widget(MailFrame);SendMailFrame.SendMailAttachments={}
+for _,name in ipairs({"SendMailNameEditBox","SendMailSubjectEditBox","SendMailBodyEditBox","SendMailMoneyGold","SendMailMoneyCopper","SendMailMailButton","SendMailMoney","SendMailSendMoneyButton","SendMailCODButton","SendMailCODButtonText","SendMailScrollFrame","SendMailScrollChildFrame","SendMailHorizontalBarLeft2","SendStationeryBackgroundLeft","SendStationeryBackgroundRight","SendMailErrorCoin","SendMailErrorText","SendMailMoneyText"})do _G[name]=widget(SendMailFrame)end
+for i=1,16 do local w=widget(SendMailFrame);_G["SendMailAttachment"..i]=w;SendMailFrame.SendMailAttachments[i]=w end
+SendMailFrame.sendMode="send";SendMailSendMoneyButton.checked=true
+local resets=0
+MailMixin={};SendMailButtonMixin={}
+if NATIVE then assert(loadstring(NATIVE))() else
+    function SendMailFrame_CanSend()SendMailMailButton:SetEnabled(SendMailNameEditBox:GetText()~="" and SendMailSubjectEditBox:GetText()~="")end
+    function SendMailFrame_Update()
+        if #attachments>0 and (SendMailSubjectEditBox:GetText()=="" or SendMailSubjectEditBox:GetText()==SendMailFrame.previousItem) then
+            SendMailFrame.previousItem=attachments[1].name;SendMailSubjectEditBox:SetText(SendMailFrame.previousItem)
+        elseif #attachments==0 then
+            if SendMailSubjectEditBox:GetText()==SendMailFrame.previousItem then SendMailSubjectEditBox:SetText("")end
+            SendMailFrame.previousItem=""
+        end
+        SendMailFrame_CanSend()
+    end
+    function SendMailFrame_Reset()SendMailNameEditBox:SetText("");SendMailSubjectEditBox:SetText("");SendMailBodyEditBox:SetText("");SendMailFrame_Update()end
+    function MailMixin:OnEvent(name)if name=="MAIL_SEND_SUCCESS" then SendMailFrame_Reset()end end
+    function SendMailFrame_SendMail()SendMail(SendMailNameEditBox:GetText(),SendMailSubjectEditBox:GetText(),SendMailBodyEditBox:GetText(),SendMailFrame.sendMode=="reply" and SendMailFrame.replyMailID or nil)end
+    function SendMailButtonMixin:OnClick()SendMailFrame_SendMail()end
+end
+local reset=SendMailFrame_Reset;SendMailFrame_Reset=function(...)resets=resets+1;return reset(...)end
+SendMail=function(...)calls[#calls+1]={...}end
+MailFrame:SetScript("OnEvent",MailMixin.OnEvent)
+SendMailMailButton:SetScript("OnClick",SendMailButtonMixin.OnClick)
+for _,box in ipairs({SendMailNameEditBox,SendMailSubjectEditBox})do box:SetScript("OnTextChanged",function()SendMailFrame_CanSend()end)end
+event("ADDON_LOADED","Blizzard_MailFrame");drain()
+local native,host=ns.Compose()
+check(native.kind=="native" and native.page.frame==SendMailFrame and host.Window.frame==MailFrame,"lazy native composer and anchor")
+check(SendMailFrame.to==nil and SendMailFrame.subject==nil,"Blizzard frames have no added generic fields")
+module("DraftDefaults.lua");module("Draft.lua");module("SendGuard.lua")
+event("MAIL_SHOW");drain()
+check(SendMailSubjectEditBox:GetText()=="Outgoing Mail","native blank subject gets the same default")
+check(bankWrites==0,"opening a native mailbox never sets a bank alt")
+local function letter(subject,body)
+    ns.ClearOutgoingDefaults();SendMailNameEditBox:UserText("Example Bank");SendMailSubjectEditBox:UserText(subject);SendMailBodyEditBox:UserText(body or "")
+    SendMailFrame.previousItem=nil;SendMailFrame.sendMode="send";attachments={};waiting=false;busy=false
+end
+local function success(mail,coreFirst)
+    attachments={}
+    if not coreFirst then MailFrame:GetScript("OnEvent")(MailFrame,"MAIL_SEND_SUCCESS")end
+    ns.CompleteOutgoingMail(mail);signal(confirmed,mail);waiting=false
+    if coreFirst then MailFrame:GetScript("OnEvent")(MailFrame,"MAIL_SEND_SUCCESS")end
+    busy=false;drain()
+end
+for _,coreFirst in ipairs({false,true})do
+    letter("My items","A real letter")
+    local mail={to="Example Bank",draft=assert(ns.ReadOutgoingDraft())};ns.CaptureOutgoingMail(mail)
+    check(mail.composeSent and mail.composeSent.owned,"native dispatch captures owned draft")
+    waiting=true;busy=true;local before=resets;success(mail,coreFirst)
+    check(resets==before,"native unconditional reset suppressed in either event order")
+    check(SendMailBodyEditBox:GetText()=="","confirmed unchanged body cleared")
+end
+letter("Old title","Old body")
+local mail={to="Example Bank",draft=assert(ns.ReadOutgoingDraft())};ns.CaptureOutgoingMail(mail)
+SendMailSubjectEditBox:UserText("New letter");SendMailBodyEditBox:UserText("Keep this newer text")
+waiting=true;busy=true;success(mail,true)
+check(SendMailSubjectEditBox:GetText()=="New letter" and SendMailBodyEditBox:GetText()=="Keep this newer text","newer authored letter survives native success and redraw")
+letter("Item title","");SendMailFrame.previousItem="Item title"
+mail={to="Example Bank",draft=assert(ns.ReadOutgoingDraft())};ns.CaptureOutgoingMail(mail)
+SendMailSubjectEditBox:UserText("Item title");waiting=true;busy=true;success(mail,false)
+check(SendMailSubjectEditBox:GetText()=="Item title","deliberate same-title edit survives automatic subject cleanup")
+letter("Reply","Reply text");SendMailFrame.sendMode="reply";SendMailFrame.replyMailID=77
+local reply=assert(ns.ReadOutgoingDraft());check(reply.replyID==77 and ns.OutgoingReplyID({draft=reply})==77,"native reply identity is retained for the first letter")
+check(ns.OutgoingReplyID({})==nil,"overflow does not inherit reply identity")
+letter("New manual letter","")
+busy=true;signal(changed);drain();local before=#calls;SendMailMailButton:GetScript("OnClick")(SendMailMailButton)
+check(#calls==before and not SendMailMailButton:IsEnabled(),"native main Send cannot race a batch")
+busy=false;signal(changed);drain()
+SendMailMailButton:GetScript("OnClick")(SendMailMailButton)
+check(#calls==before+1,"authored native manual letter retains its original send callback")
+check(bankWrites==0,"manual click alone never sets the bank recipient")
+MailFrame:GetScript("OnEvent")(MailFrame,"MAIL_SEND_SUCCESS");event("MAIL_SEND_SUCCESS");drain()
+check(resets>0,"ordinary manual success retains native reset behavior")
+check(bankWrites==0 and #popups>0,"successful different recipient asks before bank setting")
+local choice=popups[#popups];StaticPopupDialogs[choice.key].OnAccept(nil,choice.data)
+check(bankWrites==1 and bank=="Example Bank","only explicit confirmation changes bank recipient")
+DaylightUI={mailOwnWindow=true,Mail={Send={page=widget()},Window={frame=widget()}}}
+check(ns.Compose()==DaylightUI.Mail.Send,"active Daylight mailbox keeps its original integration")
+DaylightUI.mailOwnWindow=false;check(ns.Compose()==native,"loaded Daylight with native mail selected uses native adapter")
+DaylightUI=nil
+ns.Tiers={KEEP={}}
+ns.Conjured={REASON="Conjured"};ns.Ammo={REASON="Ammo"}
+module("Engine/Valuation.lua")
+ns.Routes={Personal=function()return {}end,SCOPES={account="Account",character="Character"}}
+ns.Locks={List=function()return {}end}
+ns.Config.Get=function(key)return ns.Valuation.DEFAULTS[key]end
+ns.Config.Choices=function()return {}end
+ns.Util.LinkName=function(link)return link end
+ns.ItemTreeAdvice=function()return ""end
+ns.Bags.Evaluate=function()return {settings={},mail={{itemID=2589,link="Linen Cloth",icon=1,slots={{bag=0,slot=1,count=20}},result={route="bank",reason="Bank"}}}}end
+ns.Mailer.Stopping=function()return false end;ns.Mailer.Status=function()return ""end
+module("Options.lua");module("Panel.lua")
+event("MAIL_SHOW");drain()
+check(DaylightOutgoingMailPanel and DaylightOutgoingMailPanel:IsVisible() and DaylightOutgoingMailPanel.parent==MailFrame,"actual review panel opens beside the native mailbox without Daylight")
+check(DaylightOutgoingMailPanel.rows[1].row.to=="Example Bank" and DaylightOutgoingMailPanel.rows[1].check:GetText():find('[X]',1,true),"eligible native row retains default selection")
+SendMailFrame:Hide();check(not DaylightOutgoingMailPanel:IsVisible(),"native tab hide closes the review")
+SendMailFrame:Show();check(DaylightOutgoingMailPanel:IsVisible(),"native tab show restores the review")
+ns.SettingsUI.Show()
+check(DaylightOutgoingMailOptions and DaylightOutgoingMailOptions:IsVisible(),"actual Settings window builds with standalone controls")
+check(DaylightUI==nil,"standalone UI never manufactures or enables Daylight")
+print('PASS: '..checks..' optional host and native mail lifecycle checks'..(NATIVE and ' using actual Forever source' or ' (portable fixture)'))

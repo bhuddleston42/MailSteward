@@ -34,7 +34,8 @@ local function widget(parent)
     function w:SetPoint(point) self.point = point end
     function w:CreateTexture() return widget(self) end
     return setmetatable(w, {__index = function(_, key)
-        if key:match("^Set") or key == "ClearAllPoints" or key == "EnableMouse" then return noop end
+        if key:match("^Set") or key == "ClearAllPoints" or key == "EnableMouse"
+            or key == "RegisterEvent" or key == "UnregisterEvent" then return noop end
     end})
 end
 function CreateFrame(_, name, parent)
@@ -94,7 +95,8 @@ local ns = {
     SettingsUI={Show=noop},
 }
 assert(loadstring(PANEL))("DaylightOutgoingMail", ns)
-assert(SLASH_DAYLIGHTOUTGOINGMAIL1 == "/outmail" and SLASH_DAYLIGHTOUTGOINGMAIL2 == "/om")
+-- Short aliases register conditionally after login; the stable handler exists now.
+assert(SLASH_DAYLIGHTOUTGOINGMAIL1 == "/outmail" and type(SlashCmdList.DAYLIGHTOUTGOINGMAIL)=="function")
 local function click(w) assert(w:IsVisible() and w.enabled); w.scripts.OnClick(w) end
 local function checked(w) return w.check.value:find("[X]", 1, true) ~= nil end
 local function resetVisit()

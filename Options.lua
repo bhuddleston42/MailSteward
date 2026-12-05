@@ -1,18 +1,19 @@
 local _, ns = ...
 local Config, Routes = ns.Config, ns.Routes
+local api = ns.UI or DaylightUI.API
 local frame, panels, tabs, current, render = nil, {}, {}, nil, {}
 local selectedRoute
 local open
 
 local function text(parent, value, x, y, size)
-    local label = DaylightUI.API.Text(parent, size or "body", "LEFT")
+    local label = api.Text(parent, size or "body", "LEFT")
     label:SetPoint("TOPLEFT", x, -y)
     label:SetText(value)
     return label
 end
 
 local function button(parent, value, x, y, width, click)
-    local b = DaylightUI.API.Button(parent, value, 24)
+    local b = api.Button(parent, value, 24)
     b:SetPoint("TOPLEFT", x, -y)
     b:SetWidth(width)
     b:SetScript("OnClick", click)
@@ -20,7 +21,7 @@ local function button(parent, value, x, y, width, click)
 end
 
 local function input(parent, hint, x, y, width)
-    local box = DaylightUI.API.Input(parent, {hint = hint, maxLetters = 60, height = 24})
+    local box = api.Input(parent, {hint = hint, maxLetters = 60, height = 24})
     box:SetPoint("TOPLEFT", x, -y)
     box:SetWidth(width)
     return box
@@ -28,7 +29,7 @@ end
 
 local function menu(owner, keys, values, selected, pick)
     if #keys > 0 then
-        DaylightUI.API.Menu(owner, keys, values, selected, pick, math.max(owner:GetWidth(), 170))
+        api.Menu(owner, keys, values, selected, pick, math.max(owner:GetWidth(), 170))
     end
 end
 
@@ -271,7 +272,7 @@ local function create()
     frame:SetBackdropColor(0.065, 0.07, 0.085, 0.98)
     frame:SetBackdropBorderColor(0.31, 0.36, 0.42, 1)
     text(frame, "Mail Steward", 16, 12, "title")
-    DaylightUI.API.Close(frame, function() frame:Hide() end):SetPoint("TOPRIGHT", -8, -8)
+    api.Close(frame, function() frame:Hide() end):SetPoint("TOPRIGHT", -8, -8)
     tinsert(UISpecialFrames, frame:GetName())
     for i, name in ipairs({"Settings", "Routes", "Locks"}) do
         tabs[name] = button(frame, name, 16 + (i-1)*150, 41, 145, function() open(name) end)

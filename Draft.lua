@@ -3,6 +3,7 @@ local _, ns = ...
 local fields = {"to", "subject", "body", "gold", "silver", "copper"}
 local revisions = setmetatable({}, {__mode="k"})
 local function compose()
+    if ns.Compose then local send=ns.Compose();return send,send and send.page end
     local mail = DaylightUI and DaylightUI.Mail
     return mail and mail.Send, mail and mail.Send and mail.Send.page
 end
@@ -46,7 +47,9 @@ function ns.CaptureOutgoingMail(mail)
                 and not (ns.IsOutgoingDefault and ns.IsOutgoingDefault(page[key])) then own=false end
         end
     end
-    local window=DaylightUI.Mail.Window
+    local _,host
+    if ns.Compose then _,host=ns.Compose() end
+    local window=host and host.Window or DaylightUI and DaylightUI.Mail and DaylightUI.Mail.Window
     mail.composeSent={fields=values,to=mail.to,money=ns.Util.Call(GetSendMailMoney) or 0,
         cod=ns.Util.Call(GetSendMailCOD) or 0,autoSubject=automatic,revision=revision(page),page=page,owned=own,
         reply=send.state and send.state.reply,windowReply=window and window.replyTo}
@@ -55,7 +58,9 @@ end
 function ns.CompleteOutgoingMail(mail)
     local snapshot=mail.composeSent
     local send,page=compose()
-    local window=DaylightUI and DaylightUI.Mail and DaylightUI.Mail.Window
+    local _,host
+    if ns.Compose then _,host=ns.Compose() end
+    local window=host and host.Window or DaylightUI and DaylightUI.Mail and DaylightUI.Mail.Window
     if not snapshot or snapshot.cleaned or not snapshot.owned or snapshot.page~=page
         or revision(page)~=snapshot.revision or not ns.OutgoingDraftMatches(snapshot)
         or (send.state and send.state.reply)~=snapshot.reply
@@ -110,6 +115,7 @@ function ns.ReadOutgoingDraft()
     if not values then return nil, "Open Send Mail first." end
     local draft = {fields=values, to=ns.Config.Clean(values.to), subject=values.subject, body=values.body,
         money=ns.Util.Call(GetSendMailMoney) or 0, cod=ns.Util.Call(GetSendMailCOD) or 0, stacks={}}
+    draft.replyID=send and send.kind=="native" and send.state.reply and send.page.frame.replyMailID or nil
     draft.autoSubject=values.subject=="" or send and send.state and values.subject==send.state.previousItem
     -- Money/COD are separate from ordinary item batching, including unsent edit-box amounts.
     for _, key in ipairs({"gold", "silver", "copper"}) do

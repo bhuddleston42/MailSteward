@@ -5,6 +5,7 @@ local completed = false
 local installed, feet = {}, {}
 local queued
 local function native()
+    if ns.Compose then return ns.Compose() end
     local mail = DaylightUI and DaylightUI.Mail
     return mail and mail.Send, mail
 end

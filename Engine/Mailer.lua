@@ -72,6 +72,7 @@ end
 
 function Mailer.Status() return state.status end
 function Mailer.Busy() return state.busy end
+function Mailer.WaitingForConfirmation() return state.waiting~=nil or state.pending~=nil end
 --- True once the player pressed Stop while a mail was waiting for the game's answer.
 function Mailer.Stopping() return state.busy and state.stopRequested ~= nil end
 
@@ -483,7 +484,8 @@ local function sendMail(index)
     if not subject or subject=="" then subject=Mailer.Subject(state.mails,index) end
     mail.subject = subject
     if ns.CaptureOutgoingMail then ns.CaptureOutgoingMail(mail) end
-    local ok, err = pcall(SendMail, mail.to, subject, mail.draft and mail.draft.body or "")
+    local ok, err = pcall(SendMail, mail.to, subject, mail.draft and mail.draft.body or "",
+        ns.OutgoingReplyID and ns.OutgoingReplyID(mail) or nil)
     ns.Log.Add("mailer", "SendMail %q to %s with %d stacks: %s", subject, tostring(mail.to), n, ok and "called" or tostring(err))
     if not ok then return Mailer.Stop("SendMail failed: " .. tostring(err)) end
     setStatus("Sending mail %d of %d to %s...", index, #state.mails, tostring(mail.to))
