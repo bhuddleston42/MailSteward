@@ -2,6 +2,8 @@
 
 Review what to send to your bank alt or profession contacts from your Send Mail window. Works with the standard mailbox, ForeverForge, and Daylight. See the recipient, whole stack, and reason before selecting anything.
 
+![Requesting 12 Linen Cloth from a bank alt](https://media.forgecdn.net/attachments/2350/939/mail-steward-linen-png.png)
+
 ## Orders
 
 Open `/ms orders` anywhere. Shift-click an item or enter its item ID, review the quantity, and choose **Request from** your configured bank alt. In a profession window, **Request reagents** calculates the shortfall for the selected recipe and craft count using the materials in your bags. Choose a fixed required reagent and review its quantity. You can cancel a request from the same list.
@@ -32,7 +34,7 @@ Open a mailbox and select Send Mail, then click Mail Steward. Use `/ms` for sett
 
 **Send selected sends the batch automatically.** Wait for its receipt; no second press of the main Send button is needed. To send another manual letter afterward, attach its items, add money, or write the new draft.
 
-## Put it on your bar
+## What's a broker?
 
 A broker is a small icon or live readout from an addon. Choose **Daylight Outgoing Mail** to open Mail Steward or Shift-click for orders.
 
