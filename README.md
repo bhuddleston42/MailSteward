@@ -32,6 +32,14 @@ Open a mailbox and select Send Mail, then click Mail Steward. Use `/ms` for sett
 
 **Send selected sends the batch automatically.** Wait for its receipt; no second press of the main Send button is needed. To send another manual letter afterward, attach its items, add money, or write the new draft.
 
+## Put it on your bar
+
+A broker is a small icon or live readout from an addon. Choose **Daylight Outgoing Mail** to open Mail Steward or Shift-click for orders.
+
+- **Ellesmere UI** — In Data Bars, add a **Broker Plugin** block and choose the source.
+- **Daylight** — Pick the broker for a **Data Texts** slot in the Info Panel.
+- **Standalone bars** — Try the new [Broker Warden](https://github.com/bhuddleston42/BrokerWarden), Titan Panel or Bazooka. One display is enough.
+
 ## Credits and feedback
 
 Includes the [Mailworthy engine by Jake Dodge](https://github.com/sjdodge123/mailworthy) under the MIT license.
