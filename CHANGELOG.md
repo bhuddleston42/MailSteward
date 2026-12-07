@@ -1,3 +1,8 @@
+## 1.6.1
+
+- Order items from your bank alt, request missing crafting reagents, and review drafts before sending. If you request 12 Linen Cloth and your bank alt carries 4, the bank view shows 8 to withdraw. Confirmed partial shipments reduce the remaining quantity.
+- Review equipment upgrades by recipient, keep bank mail separate, and fit the panel beside Posty. Respect Bag Steward keeps and update the recipient on an empty suggested draft.
+
 ## 1.3.0
 
 - Make Daylight optional. Mail Steward now opens beside the standard mailbox, including ForeverForge setups, as well as Daylight's mailbox.

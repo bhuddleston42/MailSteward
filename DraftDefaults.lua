@@ -25,6 +25,7 @@ end
 local function put(box, value)
     if not box or not value or value == "" then return end
     if (box:GetText() or "") ~= "" and not ns.IsOutgoingDefault(box) then return end
+    if ns.IsOutgoingDefault(box) and box:GetText()==value then return end
     watch(box)
     defaults[box] = value
     applying = true
@@ -39,13 +40,37 @@ function ns.ClearOutgoingDefaults()
     end
 end
 
+local routed
+function ns.SyncUpgradeDraft()
+    if routed or (ns.UpgradeDraftTarget and ns.UpgradeDraftTarget()) then ns.FillOutgoingDefaults() end
+end
+
 function ns.FillOutgoingDefaults(page)
     local send,mail=compose()
     page = page or send and send.page
     if not page or ns.Mailer.Busy() or (send and send.state and send.state.reply)
         or (mail and mail.Window and mail.Window.replyTo) then return end
-    local name = ns.Config.BankAlt()
-    if not name and send and send.Recent then name = send.Recent()[1] end
+    local active,name
+    if ns.UpgradeDraftTarget then active,name=ns.UpgradeDraftTarget() end
+    if active or routed==page.to then
+        -- Never redirect a real letter, including a draft started on our default.
+        if (send and send.state and send.state.sending)
+            or (ns.Orders and ns.Orders.DraftActive and ns.Orders.DraftActive())
+            or (ns.Mailer.PendingOrder and ns.Mailer.PendingOrder()) then return end
+        local draft=ns.ReadOutgoingDraft()
+        if not draft or #draft.stacks>0 or draft.body~=""
+            or (draft.subject~="" and not ns.IsOutgoingDefault(page.subject))
+            or (draft.fields.to~="" and not ns.IsOutgoingDefault(page.to)) then return end
+        routed=active and page.to or nil
+        if ns.IsOutgoingDefault(page.to) and (not active or not name) then
+            defaults[page.to]=nil
+            page.to:SetText("")
+        end
+    end
+    if not active then
+        name=ns.Config.BankAlt()
+        if not name and send and send.Recent then name=send.Recent()[1] end
+    end
     name = ns.Config.Clean(name)
     local own = ns.PlayerName()
     if name and (not own or name:lower() ~= own:lower()) then put(page.to, name) end
@@ -146,6 +171,11 @@ local function install()
     watch(send.page.subject)
     -- Fill runs after Daylight has restored any reply. Never replace a reply's fields.
     hooksecurefunc(send, "Fill", ns.FillOutgoingDefaults)
+    -- Daylight can cache Fill before the hook is installed. Wait for its reply
+    -- handling to finish before filling any blank fields on each tab visit.
+    if send.kind~="native" and send.page.HookScript then
+        send.page:HookScript("OnShow",queueFill)
+    end
     if type(send.Clear) == "function" then hooksecurefunc(send, "Clear", queueFill) end
     -- Batch sending temporarily removes our placeholders so draft protection can
     -- distinguish them from real edits. Restore them only after the mailer is idle.

@@ -31,8 +31,14 @@ end
 
 function ns.OutgoingMainSendBlock()
     if ns.Mailer.Busy() then return "Sending...", "Mail Steward is sending. Use its Stop button to stop the batch." end
+    if ns.Mailer.PendingOrder and ns.Mailer.PendingOrder() then
+        return "Waiting...", "Waiting for the game to confirm the last order."
+    end
     local send, mail = native()
-    if completed and send and not usefulDraft(send, mail) then
+    if send and (completed or ns.UpgradeDraftTarget and ns.UpgradeDraftTarget()) and not usefulDraft(send, mail) then
+        if ns.UpgradeDraftTarget and ns.UpgradeDraftTarget() then
+            return "Use panel", "Use Mail Steward to send the selected upgrades."
+        end
         return "Already sent", "Sent by Mail Steward. Add items or write a new letter to send again."
     end
 end
@@ -66,6 +72,11 @@ local function install()
                 paint()
                 return
             end
+            if ns.Orders and ns.Orders.DraftActive and ns.Orders.DraftActive() then
+                local ok, message = ns.Orders.SendDraft()
+                if not ok and send.Say then send.Say(message, "WARN") end
+                return
+            end
             return original(...)
         end
     end
@@ -90,7 +101,9 @@ local function install()
         end
     end
     paint() -- replace any callback captured before the guard was installed
+    return true
 end
+ns.EnsureOutgoingGuard = install
 
 ns.Mailer.OnChanged(queuePaint)
 if ns.Mailer.OnMailSent then ns.Mailer.OnMailSent(function(mail)

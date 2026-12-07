@@ -24,9 +24,11 @@ local function widget(parent)
     function w:SetParent(p)self.parent=p end
     function w:GetWidth()return self.width end
     function w:GetHeight()return 32 end
-    function w:GetEffectiveScale()return 1 end
-    function w:GetRight()return 500 end
-    function w:GetLeft()return 0 end
+    function w:SetPoint(...)self.point={...}end
+    function w:SetScale(s)self.scale=s end
+    function w:GetEffectiveScale()return (self.scale or 1)*(self.parent and self.parent:GetEffectiveScale() or 1) end
+    function w:GetRight()return self.right or 500 end
+    function w:GetLeft()return self.left or 0 end
     function w:SetSize(v)self.width=v end
     function w:SetFont(font,size)assert(font and size);self.font=font end
     function w:CreateFontString()return widget(self)end
@@ -36,7 +38,8 @@ local function widget(parent)
         if key:match("^Set") or key:match("^Register") or key:match("^Clear") or key=="Raise" or key=="EnableMouse" or key=="StartMoving" or key=="StopMovingOrSizing" then return noop end
     end})
 end
-function CreateFrame(_,name,parent)local w=widget(parent);w.name=name;if name then _G[name]=w end;return w end
+local created={}
+function CreateFrame(_,name,parent)local w=widget(parent);created[#created+1]=w;w.name=name;if name then _G[name]=w end;return w end
 UIParent=widget();STANDARD_TEXT_FONT="Fonts\\FRIZQT__.TTF";GameFontNormal={};ChatFontNormal={};UISpecialFrames={};SlashCmdList={};tinsert=table.insert
 local events,timers,changed,sent,confirmed={},{},{},{},{}
 local busy,waiting=false,false
@@ -178,9 +181,103 @@ module("Options.lua");module("Panel.lua")
 event("MAIL_SHOW");drain()
 check(DaylightOutgoingMailPanel and DaylightOutgoingMailPanel:IsVisible() and DaylightOutgoingMailPanel.parent==MailFrame,"actual review panel opens beside the native mailbox without Daylight")
 check(DaylightOutgoingMailPanel.rows[1].row.to=="Example Bank" and DaylightOutgoingMailPanel.rows[1].check:GetText():find('[X]',1,true),"eligible native row retains default selection")
+do
+    local panel,launcher=DaylightOutgoingMailPanel
+    for _,w in ipairs(created) do
+        if w.parent==SendMailFrame and w.text and w.text:GetText()=="Mail Steward" then launcher=w end
+    end
+    check(launcher and launcher.point[4]==8 and panel.point[4]==8,"standard mailbox retains normal gap")
+    UIParent.width=1500
+    SendMailFrame:Hide()
+    Postal_QuickAttachButton1=widget(SendMailFrame)
+    Postal_QuickAttachButton1:SetScale(.73);Postal_QuickAttachButton1.right=740
+    Postal_QuickAttachButton2=widget(SendMailFrame)
+    Postal_QuickAttachButton2:SetScale(.73);Postal_QuickAttachButton2.right=800
+    SendMailFrame:Show()
+    -- Quick Recipients is created after our OnShow.
+    PostyQR_Frame=widget(SendMailFrame);PostyQR_Frame.right=715
+    drain()
+    check(panel.point[4]==223 and launcher.point[4]==223,"both surfaces clear Posty recipients after late creation")
+    PostyQR_Frame.right=840;PostyQR_Frame.scripts.OnSizeChanged();drain()
+    check(panel.point[4]==348 and launcher.point[4]==348,"extra recipient columns move both surfaces")
+    PostyQR_Frame:Hide();drain()
+    check(math.abs(panel.point[4]-92)<.01 and launcher.point[4]==panel.point[4],"scaled Quick Attach columns alone")
+    Postal_QuickAttachButton1:Hide();Postal_QuickAttachButton2:Hide();drain()
+    check(panel.point[4]==8 and launcher.point[4]==8,"disabled Posty modules release space")
+    MailFrame.left=520;MailFrame.right=1020;PostyQR_Frame.right=1270;PostyQR_Frame:Show();drain()
+    check(panel.point[1]=="TOPRIGHT" and launcher.point[1]=="TOPRIGHT" and panel.scale==1,"recipients alone with room on left")
+    MailFrame.left=0;MailFrame.right=500;UIParent.width=1100;PostyQR_Frame.right=750
+    PostyQR_Frame.scripts.OnSizeChanged();drain()
+    check(panel.scale<1 and math.abs(panel.point[4]*panel.scale-258)<.01 and math.abs(758+panel.width*panel.scale-1100)<.01,"fit remaining width without clamping over Posty")
+    PostyQR_Frame:Hide();drain()
+    check(panel.scale==1 and launcher.scale==1 and panel.point[4]==8,"normal scale restores")
+    check(panel.rows[1].check:GetText():find('[X]',1,true),"layout changes preserve selection")
+    PostyQR_Frame,Postal_QuickAttachButton1,Postal_QuickAttachButton2=nil,nil,nil
+end
 SendMailFrame:Hide();check(not DaylightOutgoingMailPanel:IsVisible(),"native tab hide closes the review")
 SendMailFrame:Show();check(DaylightOutgoingMailPanel:IsVisible(),"native tab show restores the review")
 ns.SettingsUI.Show()
 check(DaylightOutgoingMailOptions and DaylightOutgoingMailOptions:IsVisible(),"actual Settings window builds with standalone controls")
 check(DaylightUI==nil,"standalone UI never manufactures or enables Daylight")
+-- A completed bank letter leaves only helper defaults. Preview the next alt
+-- even when the player has unchecked the single remaining upgrade.
+do
+    local old,prior=ns.Bags.Evaluate,#calls
+    local panel=DaylightOutgoingMailPanel
+    SendMailFrame_Reset();ns.FillOutgoingDefaults();drain()
+    local gift={itemID=123,link="Upgrade",icon=1,slots={{bag=0,slot=2,count=1}},
+        result={route="altUpgrade",to="Barzee Kal",reason="Main hand upgrade"}}
+    ns.Bags.Evaluate=function()return {settings={},mail={gift}}end
+    event("BAG_UPDATE_DELAYED");drain()
+    check(SendMailNameEditBox:GetText()=="Barzee Kal" and ns.IsOutgoingDefault(SendMailNameEditBox),"preview replaces bank default")
+    panel.rows[1]:GetScript("OnClick")(panel.rows[1],"LeftButton")
+    event("MAIL_SEND_INFO_UPDATE");drain()
+    check(SendMailNameEditBox:GetText()=="Barzee Kal" and not panel.send:IsEnabled(),"unchecked single alt survives queued refill")
+    check(not panel.status:GetText():find("No second Send") and not SendMailMailButton:IsEnabled(),"fresh preview keeps empty native send guarded")
+    attachments[1]={name="Linen Cloth",id=2589,count=1,link="|Hitem:2589|h[Linen Cloth]|h"}
+    gift.result.to="Different Kal";event("BAG_UPDATE_DELAYED");drain()
+    check(SendMailNameEditBox:GetText()=="Barzee Kal","attached draft cannot be redirected")
+    attachments={};SendMailBodyEditBox:UserText("My letter");event("BAG_UPDATE_DELAYED");drain()
+    check(SendMailNameEditBox:GetText()=="Barzee Kal","authored body retains original recipient")
+    SendMailBodyEditBox:UserText("");SendMailNameEditBox:UserText("Manual Kal");event("BAG_UPDATE_DELAYED");drain()
+    check(SendMailNameEditBox:GetText()=="Manual Kal","manual To survives refresh")
+    SendMailNameEditBox:UserText("");ns.Bags.Evaluate=old;event("BAG_UPDATE_DELAYED");drain()
+    check(SendMailNameEditBox:GetText()==bank and bankWrites==1 and #calls==prior,"restore bank without sending or saving a different bank")
+end
+-- The real native button must go through the guard even though the page
+-- and its callback were created lazily, before the order was prepared.
+do
+    local order={id=1,fulfiller=true,requester="Baruisa Kal",requesterGUID="Player-R",
+        itemID=2589,remaining=12,carried=12}
+    ns.Orders={List=function()return {order}end,ValidRecipient=function(r)return r==order end,
+        Stock=function()return {{itemID=2589,bag=0,slot=1,count=20}}end,Changed=noop,
+        Count=function()return 1 end}
+    ns.Ammo.Is=function()return false end
+    ns.Quests={For=noop};ns.Locks.IsItemLocked=noop
+    ns.Config.Values=function()return {}end
+    ns.Bags.StillThere=function()return true end
+    InCombatLockdown=function()return false end
+    local held,reviewed
+    GetCursorInfo=function()if held then return "item",2589 end end
+    C_Container={SplitContainerItem=function(b,s,n)held=n end}
+    ClickSendMailItemButton=function(i)
+        attachments[i]={name="Linen Cloth",id=2589,count=held,link="|Hitem:2589|h[Linen Cloth]|h"}
+        held=nil
+    end
+    ns.Mailer.Start=function(items,recipient,settings,draft)
+        assert(#items==0 and recipient==nil and ns.Orders.ValidateDraft(draft))
+        reviewed=draft
+        return true
+    end
+    module("OrderDraft.lua")
+    SendMailFrame_Reset();ns.FillOutgoingDefaults();drain()
+    local before=#calls
+    check(ns.Orders.Prepare(1),"Fill accepts untouched native defaults")
+    check(#calls==before and SendMailNameEditBox:GetText()=="Baruisa Kal" and attachments[1].count==12
+        and SendMailMailButton:IsEnabled(),"native order opens addressed, split and unsent")
+    SendMailMailButton:GetScript("OnClick")(SendMailMailButton,"LeftButton")
+    check(reviewed and reviewed.to=="Baruisa Kal" and reviewed.order.count==12 and #calls==before,
+        "native Send submits only the reviewed order via Mailer")
+    check(bankWrites==1 and bank=="Example Bank","order recipient never changes bank settings")
+end
 print('PASS: '..checks..' optional host and native mail lifecycle checks'..(NATIVE and ' using actual Forever source' or ' (portable fixture)'))

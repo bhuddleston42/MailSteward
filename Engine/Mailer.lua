@@ -73,6 +73,10 @@ end
 function Mailer.Status() return state.status end
 function Mailer.Busy() return state.busy end
 function Mailer.WaitingForConfirmation() return state.waiting~=nil or state.pending~=nil end
+function Mailer.PendingOrder()
+    local mail = state.pending or state.waiting and state.mails[state.waiting]
+    return mail and mail.draft and mail.draft.order ~= nil
+end
 --- True once the player pressed Stop while a mail was waiting for the game's answer.
 function Mailer.Stopping() return state.busy and state.stopRequested ~= nil end
 
@@ -100,6 +104,76 @@ function Mailer.Short(items)
     return nil
 end
 
+-- Preserve a typed realm suffix. General contact lookup strips it, which
+-- would merge a bag addressed locally into someone else's existing draft.
+local function recipientKey(name)
+    if type(name)~="string" then return nil end
+    local key=name:gsub("%s+"," "):match("^%s*(.-)%s*$"):lower()
+    return key~="" and key or nil
+end
+local function upgradeDraftTo(draft)
+    local typed=draft and draft.fields and draft.fields.to
+    return recipientKey(typed) and typed:match("^%s*(.-)%s*$") or (draft and draft.to)
+end
+
+-- Only scalar facts cross addon boundaries. Length prefixing preserves literal
+-- separators in realm names, item links and the provider's comparison signature.
+function Mailer.UpgradeIdentity(u)
+    if not u then return "" end
+    local parts={}
+    for _,key in ipairs({"kind","guid","name","slot","at","size","capacity","itemID","itemLink",
+        "previousLink","gain","signature","blocksOffHand","blocksMainHand","uniqueKey"}) do
+        local str=tostring(u[key] or "")
+        parts[#parts+1]=#str..":"..str
+    end
+    return table.concat(parts)
+end
+
+-- A bag slot and an equipment slot are separate destinations. A weapon setup
+-- may occupy both hands even though its comparison names one primary slot.
+function Mailer.ReserveUpgradeSlots(claims, u)
+    if type(u)~="table" or not u.guid or not u.slot then return false end
+    local equipment=u.kind=="equipment"
+    local prefix=u.guid..(equipment and ":gear:" or ":bag:")
+    local primary=prefix..u.slot
+    local unique=equipment and u.uniqueKey and prefix.."unique:"..u.uniqueKey
+    if claims[primary] or unique and claims[unique] or equipment and (u.blocksOffHand and claims[prefix..17]
+        or u.blocksMainHand and claims[prefix..16]) then return false end
+    claims[primary]=true
+    if unique then claims[unique]=true end
+    if equipment and u.blocksOffHand then claims[prefix..17]=true end
+    if equipment and u.blocksMainHand then claims[prefix..16]=true end
+    return true
+end
+
+-- A confirmation applies to the exact draft and selected stacks it described.
+function Mailer.UpgradeDraftChoice(items, bankAlt, draft)
+    local onlyUpgrades, mismatch = #items>0, false
+    local draftTo=upgradeDraftTo(draft)
+    local to=recipientKey(draftTo)
+    local names,seen={},{}
+    for _,item in ipairs(items) do
+        local r=item.result or {}
+        if r.route~="altUpgrade" then onlyUpgrades=false
+        elseif to and to~=recipientKey(r.to) then mismatch=true end
+        local name=r.to or bankAlt
+        if name and not seen[name] then names[#names+1]=name;seen[name]=true end
+    end
+    if not mismatch then return nil,nil,onlyUpgrades end
+    local parts={to,draft.subject or "",draft.body or "",tostring(draft.replyID or "")}
+    local function add(value) parts[#parts+1]=tostring(value or "") end
+    for _,stack in ipairs(draft.stacks or {}) do add(stack.link);add(stack.count) end
+    for _,item in ipairs(items) do
+        local r=item.result or {}
+        add(r.to or bankAlt);add(r.route);add(item.link)
+        add(Mailer.UpgradeIdentity(r.altUpgrade or r.altBagUpgrade))
+        for _,s in ipairs(item.slots) do add(s.bag);add(s.slot);add(s.count) end
+    end
+    local question="The To field says "..draftTo..". Send the selected items to "..table.concat(names,", ").."?"
+    if #draft.stacks>0 then question=question.."\n\nYour existing attachments will go to "..draftTo.."." end
+    return table.concat(parts,"\031"),question,onlyUpgrades
+end
+
 --- Pure: split the items to mail into mails of PER_MAIL stacks each, per recipient: the
 --- bank alt's mails first, then one run per binding (an item's result.to and what) in the
 --- order they appear. Returns { { to, what, stacks = { {bag, slot, count, itemID, link,
@@ -107,8 +181,10 @@ end
 --- `what` ("Enchanting materials") only for a binding's (and a return's, with `returning`).
 function Mailer.Plan(items, bankAlt, draft)
     local groups, order = {}, {}
+    local hasUpgrade=false
     for _, item in ipairs(items) do
         local r = item.result or {}
+        if r.route=="altUpgrade" then hasUpgrade=true end
         local key = r.to and (r.to .. "|" .. tostring(r.what)) or ""
         if not groups[key] then
             groups[key] = { to = r.to or bankAlt, what = r.to and r.what or nil, items = {},
@@ -128,17 +204,25 @@ function Mailer.Plan(items, bankAlt, draft)
                         stacks = {} }
                     mails[#mails + 1] = currentMail
                 end
+                local upgrade
+                if item.result and item.result.route=="altUpgrade" then
+                    upgrade={}
+                    for k,v in pairs(item.result.altUpgrade or item.result.altBagUpgrade or {}) do upgrade[k]=v end
+                end
                 currentMail.stacks[#currentMail.stacks + 1] = { bag = s.bag, slot = s.slot, count = s.count,
-                    itemID = item.itemID, link = item.link, item = item }
+                    itemID = item.itemID, link = item.link, item = item, altUpgrade = upgrade,
+                    altBagUpgrade = upgrade and upgrade.kind~="equipment" and upgrade or nil }
             end
         end
     end
     if draft then
-        local first={to=draft.to,what="Your draft",stacks={},draft=draft}
+        local draftTo=hasUpgrade and upgradeDraftTo(draft) or draft.to
+        local key=hasUpgrade and recipientKey or Util.NameKey
+        local first={to=draftTo,what="Your draft",stacks={},draft=draft}
         local free=Mailer.PER_MAIL-#draft.stacks
         local rest, matching={},false
         for _, mail in ipairs(mails) do
-            if draft.to and Util.NameKey(mail.to)==Util.NameKey(draft.to) and not mail.returning and not mail.payback then
+            if draftTo and key(mail.to)==key(draftTo) and not mail.returning and not mail.payback then
                 matching=true
                 while free>0 and #mail.stacks>0 do
                     first.stacks[#first.stacks+1]=table.remove(mail.stacks,1)
@@ -186,10 +270,13 @@ function Mailer.Blocker(bankAlt, mails)
     if not mails or #mails == 0 then return "nothing to mail" end
     -- Short on postage: nothing goes until the whole list can be paid for (QoL pass, 2026-11-09),
     -- with Mailer.RESERVE left over (operator, 2026-11-14).
-    local items, seen = {}, {}
+    local items, seen, claims = {}, {}, {}
     for _, mail in ipairs(mails) do
         for _, stack in ipairs(mail.draft and mail.draft.stacks or {}) do items[#items+1]=stack.item end
         for _, stack in ipairs(mail.stacks) do
+            if stack.altUpgrade and not Mailer.ReserveUpgradeSlots(claims,stack.altUpgrade) then
+                return "conflicting upgrade slots: refresh the recipients"
+            end
             if stack.item and not seen[stack.item] then
                 seen[stack.item] = true
                 items[#items + 1] = stack.item
@@ -214,13 +301,29 @@ local RECHECK = {
 }
 
 --- Is this bag slot still exactly what the preview showed? (Bags.StillThere: the shared re-check.)
-local function canMailItemTree(stack)
+local function canMailStack(stack,recipient,staged,attached)
+    local result=stack.item and stack.item.result or {}
+    if stack.altUpgrade or result.route=="altUpgrade" then
+        local planned,live=stack.altUpgrade,result.altUpgrade or result.altBagUpgrade
+        local validate=ns.ValidateAltBagUpgrade
+        if planned and planned.kind=="equipment" then validate=ns.ValidateAltEquipmentUpgrade end
+        if not planned or type(live)~="table" or result.route~="altUpgrade"
+            or not recipientKey(recipient) or recipientKey(recipient)~=recipientKey(planned.name)
+            or recipientKey(result.to)~=recipientKey(recipient) or not validate then
+            return false,"The upgrade recipient changed. Review the item again."
+        end
+        if Mailer.UpgradeIdentity(live)~=Mailer.UpgradeIdentity(planned) then
+            return false,"The upgrade changed. Review the item again."
+        end
+        local ok,valid,why=pcall(validate,stack,recipient,staged,attached)
+        return ok and valid==true,why or "The upgrade could not be confirmed."
+    end
     local advice = ns.ItemTreeAdvice(stack.itemID, stack.link, stack)
     return advice == "" or (ns.IsKeepAdvice(advice) and stack.item and stack.item.allowItemTreeKeep == true), advice
 end
 
-function Mailer.StillThere(stack)
-    local allowed, advice = canMailItemTree(stack)
+function Mailer.StillThere(stack,recipient)
+    local allowed, advice = canMailStack(stack,recipient,false)
     if not allowed then return false, advice end
     return ns.Bags.StillThere(stack, RECHECK)
 end
@@ -447,6 +550,9 @@ local function sendMail(index)
     if not ownsAttachments(mail.attached) or not formMatches() then
         return Mailer.Stop("the draft changed; review it before sending")
     end
+    if mail.draft and mail.draft.order and not ns.Orders.ValidateDraft(mail.draft) then
+        return Mailer.Stop("the order changed; review the recipient and items")
+    end
     -- A bow, crossbow or gun equipped while the stacks sat attached (Mailer.DELAY; Codex review,
     -- 2026-11-14): its ammo stays. Give everything back and send nothing more.
     local fires = ns.Ammo.Equipped()
@@ -454,7 +560,7 @@ local function sendMail(index)
         -- Already attached stacks are an explicit manual choice. Advice still
         -- protects newly selected bag stacks, including the final recheck.
         if not stack.manualDraft then
-            local allowed, advice = canMailItemTree(stack)
+            local allowed, advice = canMailStack(stack,mail.to,true,mail.attached)
             if not allowed then return Mailer.Stop(advice) end
             if ns.Locks.IsItemLocked(stack.itemID) or ns.Quests.For(stack.link) then
                 return Mailer.Stop("an attached item must now be kept")
@@ -484,10 +590,15 @@ local function sendMail(index)
     if not subject or subject=="" then subject=Mailer.Subject(state.mails,index) end
     mail.subject = subject
     if ns.CaptureOutgoingMail then ns.CaptureOutgoingMail(mail) end
+    state.callingOrder = mail.draft and mail.draft.order ~= nil
     local ok, err = pcall(SendMail, mail.to, subject, mail.draft and mail.draft.body or "",
         ns.OutgoingReplyID and ns.OutgoingReplyID(mail) or nil)
+    state.callingOrder = nil
     ns.Log.Add("mailer", "SendMail %q to %s with %d stacks: %s", subject, tostring(mail.to), n, ok and "called" or tostring(err))
-    if not ok then return Mailer.Stop("SendMail failed: " .. tostring(err)) end
+    if not ok then
+        state.waiting=nil -- dispatch failed; a later unrelated success cannot credit this letter
+        return Mailer.Stop("SendMail failed: " .. tostring(err))
+    end
     setStatus("Sending mail %d of %d to %s...", index, #state.mails, tostring(mail.to))
     waitFor(index)
 end
@@ -518,7 +629,7 @@ sendNext = function(index)
     state.attaching = mail.attached
     state.attachingDraft=mail.draft
     for _, stack in ipairs(mail.stacks) do
-        local ok, why = Mailer.StillThere(stack)
+        local ok, why = Mailer.StillThere(stack,mail.to)
         if ok then
             local okUse, err = pcall(C_Container.UseContainerItem, stack.bag, stack.slot)
             if okUse then
@@ -551,7 +662,17 @@ end
 
 --- One press: send every mail in the plan: the bank alt's, then each binding's.
 --- `settings`: the scan's (Bags.Evaluate's result.settings), for the receipt's figures.
-function Mailer.Start(items, bankAlt, settings, draft)
+function Mailer.Start(items, bankAlt, settings, draft, upgradeApproval)
+    if ns.Orders and ns.Orders.DraftActive and ns.Orders.DraftActive()
+        and (not draft or not draft.order or #(items or {}) > 0) then
+        setStatus("Send the order in the mail window or clear its attachments first.")
+        return false
+    end
+    local conflict=Mailer.UpgradeDraftChoice(items or {},bankAlt,draft)
+    if conflict~=upgradeApproval then
+        setStatus("Review the draft and confirm the upgrade recipients before sending.")
+        return false
+    end
     local mails = Mailer.Plan(items or {}, bankAlt, draft)
     local blocker = Mailer.Blocker(bankAlt, mails)
     if blocker then
@@ -609,6 +730,17 @@ local function credit(mail)
     mail.sent = true
     state.lastConfirmed=mail
     record(mail)
+    if AltSteward then
+        for _,stack in ipairs(mail.attached) do
+            local u=stack.altUpgrade
+            local delivered=AltSteward.RecordBagUpgradeDelivery
+            if u and u.kind=="equipment" then delivered=AltSteward.RecordEquipmentUpgradeDelivery end
+            if delivered and u and recipientKey(u.name)==recipientKey(mail.to) then
+                local ok,err=pcall(delivered,u)
+                if not ok then ns.Log.Add("mailer","Alt Steward delivery record: %s",tostring(err)) end
+            end
+        end
+    end
     local cleaned
     if ns.CompleteOutgoingMail then cleaned=ns.CompleteOutgoingMail(mail)
     elseif mail.draft and ns.CompleteOutgoingDraft then cleaned=ns.CompleteOutgoingDraft(mail.draft) end
@@ -657,7 +789,34 @@ ns.On("MAIL_FAILED", function()
         Mailer.Stop("the game refused the mail (MAIL_FAILED)")
     end
 end)
-ns.On("UI_ERROR_MESSAGE", function(_, message)
+-- A canceled secure-transfer prompt may produce no MAIL_FAILED. Its stale
+-- ticket must never consume another addon's later MAIL_SEND_SUCCESS.
+local function cancelOrder()
+    if Mailer.PendingOrder() then
+        state.pending, state.waiting = nil, nil
+        if state.busy then Mailer.Stop("order canceled") else notify() end
+    end
+end
+ns.On("SECURE_TRANSFER_CANCEL", cancelOrder)
+if type(hooksecurefunc) == "function" and type(SendMail) == "function" then
+    hooksecurefunc("SendMail", function()
+        if not state.callingOrder then cancelOrder() end
+    end)
+end
+local hookedPrompt
+ns.On("MAIL_SHOW", function()
+    if not hookedPrompt and type(hooksecurefunc) == "function" and type(SendMailFrame_EnableSendMailButton) == "function" then
+        hookedPrompt = true
+        hooksecurefunc("SendMailFrame_EnableSendMailButton", function()
+            if Mailer.PendingOrder() and C_Mail and call(C_Mail.IsCommandPending) == false then cancelOrder() end
+        end)
+    end
+end)
+ns.On("UI_ERROR_MESSAGE", function(kind, message)
+    if Mailer.PendingOrder() and type(kind) == "number" then
+        local name = call(GetGameMessageInfo, kind)
+        if type(name) == "string" and name:find("^ERR_MAIL") then cancelOrder() end
+    end
     if state.busy then ns.Log.Add("mailer", "UI error: %s", tostring(message)) end
 end)
 ns.On("MAIL_CLOSED", function() Mailer.Stop("the mailbox closed") end)

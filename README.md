@@ -2,9 +2,19 @@
 
 Review what to send to your bank alt or profession contacts from your Send Mail window. Works with the standard mailbox, ForeverForge, and Daylight. See the recipient, whole stack, and reason before selecting anything.
 
+## Orders
+
+Open `/ms orders` anywhere. Shift-click an item or enter its item ID, review the quantity, and choose **Request from** your configured bank alt. In a profession window, **Request reagents** calculates the shortfall for the selected recipe and craft count using the materials in your bags. Choose a fixed required reagent and review its quantity. You can cancel a request from the same list.
+
+On the bank character, opening the bank shows how much to withdraw after allocating carried stock to the oldest requests first. In the standard or Daylight Send Mail window, choose **Fill orders**, then the requester's **Fill** button. Review the recipient and attachments and click the mail window's **Send**. Only confirmed items count. Sending 10 of 12 leaves 2 outstanding.
+
+Orders are local to this account. They require known character identities on the same realm and faction. No letters, chat messages or gold requests can create orders.
+
 ## Features
 
 - Uses Bag Steward’s shared Keep / Vendor / Auction / Bank decisions, including its configurable auction threshold.
+- When your outgoing mail includes both alt upgrades and other items, choose **Mail items to your bank alt**, **Mail upgrades to your alts**, or **Review all outgoing mail**. Separate profession or other recipient routes also appear when available. Each task shows its stack count.
+- With Bag Steward and Alt Steward, upgrade rows show which alt can use the equipment or larger bag. Review the rows and click **Send selected** to send that task's selected stacks. Use **Mail tasks** to switch lists. Bag Steward's **Send to alt** filter lets you exclude items from future upgrade mailings.
 - Keeps protected carried items unchecked and lets you review or change their storage choice.
 - Keeps eligible recommendations selected through refreshes and confirmed bank changes while preserving your individual unchecks.
 - Asks before saving a new mail recipient as your bank alt. Recent-recipient history stays separate from bank routing.

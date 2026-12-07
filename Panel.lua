@@ -3,8 +3,13 @@ local api, mailer = ns.UI or DaylightUI.API, ns.Mailer
 local frame, page, preview, choices, note = nil, 1, {}, {}, nil
 local excluded, PAGE = {}, 6
 local render, refresh
+local task, allRows, counts, choosing, reviewTask
+local taskOrder = {"orders", "bank", "upgrades", "other", "all"}
+local taskNames = {bank="Bank mail", upgrades="Alt upgrades", other="Other recipients", all="All outgoing mail"}
+local taskLabels = {orders="Fill orders", bank="Mail items to your bank alt", upgrades="Mail upgrades to your alts",
+    other="Mail to other recipients", all="Review all outgoing mail"}
 local reasons = {ah="Auction", de="Disenchant", bank="Bank", vendor="Vendor", friend="Profession route",
-    ["return"]="Return to sender", noprice="Bank for pricing", payback="Payback"}
+    ["return"]="Return to sender", noprice="No current AH price", payback="Payback"}
 
 local function sendPage()
     if ns.Compose then
@@ -44,11 +49,15 @@ local function scan()
         local to = r.to or bank
         for _, s in ipairs(item.slots) do
             local advice=ns.ItemTreeAdvice(item.itemID,item.link,{bag=s.bag,slot=s.slot,count=s.count,item=item})
-            local reason = r.what or reasons[r.route] or r.reason or "Mail"
+            local u=r.altUpgrade or r.altBagUpgrade
+            local reason = (u and u.kind=="equipment" and (u.slotName or "Equipment").." upgrade")
+                or (u and ("Bag upgrade (+"..(u.capacity-u.size)..")")) or r.what or reasons[r.route] or r.reason or "Mail"
             local stackKey=table.concat({s.bag,s.slot,item.itemID,item.link or "",s.count},"\031")
             local id = table.concat({s.bag, s.slot, item.itemID, item.link or "", s.count, to or "",
-                r.route or "", reason, advice}, "\031")
-            list[#list+1] = {id=id, stackKey=stackKey, item=item, slot=s, to=to, reason=reason, advice=advice}
+                r.route or "", reason, advice, u and mailer.UpgradeIdentity(u) or "",
+                u and item.sharedRows[1].item.guid or ""}, "\031")
+            local group = r.route=="altUpgrade" and "upgrades" or (r.to and "other" or "bank")
+            list[#list+1] = {id=id, stackKey=stackKey, item=item, slot=s, to=to, reason=reason, advice=advice, task=group}
         end
     end
     table.sort(list, function(a,b)
@@ -59,6 +68,29 @@ local function scan()
     return list, bank, result.settings
 end
 
+local function review(rows)
+    allRows, counts = rows, {bank=0, upgrades=0, other=0, all=#rows}
+    for _,row in ipairs(rows) do counts[row.task] = counts[row.task]+1 end
+    counts.orders = ns.Orders and ns.Orders.Count() or 0
+    choosing = task=="choose" or (not task and (counts.orders>0 or (counts.upgrades>0 and counts.upgrades<#rows)))
+    reviewTask = task or (counts.upgrades>0 and "upgrades" or "all")
+    preview = {}
+    if not choosing then
+        for _,row in ipairs(rows) do
+            if reviewTask=="all" or reviewTask==row.task then preview[#preview+1]=row end
+        end
+    end
+end
+
+local function choose(key)
+    if mailer.Busy() then return end
+    if key=="orders" then ns.Orders.Show(true); return end
+    task, page, note = key, 1, nil
+    review(allRows)
+    if key=="bank" and ns.Config.BankAlt() then ns.FillOutgoingDefaults() end
+    render()
+end
+
 local function selected(row)
     if not row.to or row.advice == "ItemTree loading" or row.advice=="Shared evaluation loading" then return false end
     if excluded[row.stackKey] then return false end
@@ -66,9 +98,40 @@ local function selected(row)
     return row.advice == ""
 end
 
-local function send(useShownRecipients)
+-- Derive the draft from the entire review, including rows on other pages.
+-- With nothing checked, a single proposed alt still gives a useful preview.
+function ns.UpgradeDraftTarget()
+    if not frame or not frame:IsVisible() or choosing then return false end
+    local target, mixed, any
+    for _,row in ipairs(preview) do
+        if selected(row) then
+            if row.task~="upgrades" then return false end
+            any=true
+            if target and target~=row.to then mixed=true end
+            target=row.to
+        end
+    end
+    if not any then
+        if reviewTask~="upgrades" or #preview==0 then return false end
+        for _,row in ipairs(preview) do
+            if target and target~=row.to then mixed=true end
+            target=row.to
+        end
+    end
+    if mixed then return true,nil end
+    return true,target
+end
+
+local function keepSource(row)
+    if row.advice=="Bag Steward: Keep" then return "Bag Steward" end
+    if row.advice=="ItemTree: Keep" then return "ItemTree" end
+end
+
+local function send(useShownRecipients,upgradeApproval)
     if mailer.Busy() then mailer.RequestStop("stopped by you"); return end
+    if ns.Orders and ns.Orders.DraftActive() then return end
     if not frame:IsVisible() or not ns.DaylightSendTab() then return end
+    if choosing then return end
     local draft, why = ns.ReadOutgoingDraft()
     if not draft then note=why; render(); return end
     local fresh, bank, settings = scan()
@@ -78,7 +141,8 @@ local function send(useShownRecipients)
         if selected(old) then
             local live = byID[old.id]
             if not live then
-                preview, note = fresh, "A selected stack changed. Review the list before sending."
+                review(fresh)
+                note = "A selected stack changed. Review the list before sending."
                 render()
                 return
             end
@@ -104,8 +168,34 @@ local function send(useShownRecipients)
         items[#items+1] = part
     end
     if #items == 0 then return end
-    if useShownRecipients~=true and ns.ConfirmOutgoingRecipient and ns.ConfirmOutgoingRecipient(draft,
-        function()send(true)end,function()
+    local function stillReviewed()
+        if mailer.Busy() or not frame:IsVisible() or choosing then return false end
+        local current = {}
+        for _,row in ipairs(preview) do if selected(row) then current[#current+1]=row.id end end
+        return table.concat(current,"\030")
+    end
+    local approvalScope = stillReviewed()
+    local conflict,question,onlyUpgrades=mailer.UpgradeDraftChoice(items,bank,draft)
+    if upgradeApproval and upgradeApproval~=conflict then
+        note="The draft or the selected upgrades changed. Review the recipients again."
+        render();return
+    end
+    if conflict and not upgradeApproval then
+        note="Confirm the recipients before sending the upgrades."
+        if StaticPopupDialogs and StaticPopup_Show then
+            local key="MAILSTEWARD_UPGRADE_RECIPIENTS"
+            if not StaticPopupDialogs[key] then
+                StaticPopupDialogs[key]={text="%s",button1="Send as listed",button2=CANCEL or "Cancel",
+                    OnAccept=function(_,confirm) confirm() end,timeout=0,whileDead=false,hideOnEscape=true}
+            end
+            StaticPopup_Show(key,question,nil,function()
+                if stillReviewed()==approvalScope then send(true,conflict) end
+            end)
+        end
+        render();return
+    end
+    if not onlyUpgrades and useShownRecipients~=true and ns.ConfirmOutgoingRecipient and ns.ConfirmOutgoingRecipient(draft,
+        function() if stillReviewed()==approvalScope then send(true) end end,function()
             note="Bank alt updated. Review the recipients before sending."
             refresh()
         end) then
@@ -113,7 +203,7 @@ local function send(useShownRecipients)
         render();return
     end
     note = nil
-    mailer.Start(items, bank, settings, draft)
+    mailer.Start(items, bank, settings, draft, upgradeApproval)
     note = mailer.Status()
     render()
 end
@@ -121,9 +211,29 @@ end
 render = function()
     local pages = math.max(1, math.ceil(#preview/PAGE))
     page = math.min(page, pages)
-    frame:SetHeight(124 + 41 * math.max(1, math.min(PAGE, #preview)))
     local count, busy = 0, mailer.Busy()
-    for _, row in ipairs(preview) do if selected(row) then count = count + 1 end end
+    local nTasks = 0
+    for _,key in ipairs(taskOrder) do
+        local control = frame.tasks[key]
+        control:SetShown(choosing and counts[key]>0)
+        if choosing and counts[key]>0 then
+            control:ClearAllPoints()
+            control:SetPoint("TOPLEFT",12,-42-nTasks*35)
+            control.text:SetText(taskLabels[key].." ("..counts[key]..")")
+            nTasks = nTasks+1
+        end
+    end
+    local multiple = counts.all>math.max(counts.upgrades,counts.bank,counts.other)
+    frame.changeTask:SetShown(not choosing and (counts.orders>0 or multiple or task~=nil))
+    frame.changeTask:SetEnabled(not busy)
+    frame.title:SetText(choosing and "Choose a mail task" or
+        (reviewTask~="all" and taskNames[reviewTask]) or "Mail Steward")
+    frame:SetHeight(124 + (choosing and math.max(1,nTasks)*35 or 41*math.max(1,math.min(PAGE,#preview))))
+    local kept=0
+    for _, row in ipairs(preview) do
+        if selected(row) then count=count+1
+        elseif keepSource(row) then kept=kept+1 end
+    end
     for i, button in ipairs(frame.rows) do
         local row = preview[(page-1)*PAGE+i]
         button.row = row
@@ -132,32 +242,49 @@ render = function()
             button.icon:SetTexture(row.item.icon)
             button.name:SetText(ns.Util.LinkName(row.item.link) or tostring(row.item.itemID))
             button.qty:SetText("×" .. row.slot.count)
-            button.route:SetText((row.to or "No recipient") .. "  ·  " .. row.reason)
-            button.keep:SetText(row.advice)
-            button.check:SetText(selected(row) and "|cff92e1be[X]|r" or "[ ]")
+            local source,include=keepSource(row),selected(row)
+            -- A possible route is only actionable once the player overrides Keep.
+            if source and not include then
+                button.route:SetText("Keep on this character")
+                button.keep:SetText(source)
+            else
+                button.route:SetText((row.to or "No recipient") .. "  ·  " .. row.reason)
+                button.keep:SetText(source and "Keep overridden" or row.advice)
+            end
+            button.check:SetText(include and "|cff92e1be[X]|r" or "[ ]")
             button:SetEnabled(not busy and row.to ~= nil and row.advice ~= "ItemTree loading"
                 and row.advice~="Shared evaluation loading")
         end
     end
     frame.page:SetText(page .. " / " .. pages)
+    frame.page:SetShown(not choosing)
+    frame.prev:SetShown(not choosing)
+    frame.next:SetShown(not choosing)
+    frame.send:SetShown(not choosing or busy)
     frame.prev:SetEnabled(page > 1)
     frame.next:SetEnabled(page < pages)
     local canSend = ns.DaylightSendTab()
     local draftCount=0
     for index=1,ATTACHMENTS_MAX_SEND or 12 do if GetSendMailItem(index) then draftCount=draftCount+1 end end
     frame.send.text:SetText(busy and "Stop" or (draftCount>0 and ("Send draft + "..count) or ("Send selected (" .. count .. ")")))
-    frame.send:SetEnabled(canSend and (busy or count > 0) and not mailer.Stopping())
-    frame.status:SetText(note or (busy and mailer.Status()) or
-        (ns.OutgoingBatchMessage and ns.OutgoingBatchMessage()) or
+    local orderDraft = ns.Orders and ns.Orders.DraftActive() and not busy
+    local upgradeView,alt=ns.UpgradeDraftTarget()
+    if canSend and not busy and not orderDraft and ns.SyncUpgradeDraft then ns.SyncUpgradeDraft() end
+    frame.send:SetEnabled(canSend and not orderDraft and (busy or count > 0) and not mailer.Stopping())
+    frame.status:SetText((orderDraft and "Review the order and click Send in the mail window, or clear its attachments.") or note or (busy and mailer.Status()) or
+        (not upgradeView and ns.OutgoingBatchMessage and ns.OutgoingBatchMessage()) or
+        (upgradeView and not alt and count>0 and "Multiple alts selected. Each gets a separate letter.") or
         (not canSend and "Open Send Mail to send selected stacks.") or
-        (#preview == 0 and "No stacks to mail under your routing rules.") or
+        (choosing and (nTasks>0 and "Choose a mail task." or "No stacks to mail under your routing rules.")) or
+        (#preview == 0 and (task and task~="all" and "No stacks left for this task." or "No stacks to mail under your routing rules.")) or
+        (kept>0 and kept==#preview and "All stacks marked Keep. Select one to mail it anyway.") or
         (count == 0 and "Select a stack to include it in this mailing.") or
         (draftCount>0 and ("Include "..draftCount.." attached stack(s); matching items fill this mail first.")) or "")
 end
 
 refresh = function()
     if not frame or not frame:IsVisible() then return end
-    if not mailer.Busy() then preview = scan() end
+    if not mailer.Busy() or not allRows then review(scan()) end
     render()
 end
 
@@ -211,7 +338,14 @@ local function build(anchor)
     frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
     frame:SetBackdropColor(.10,.105,.12,.98)
     frame:SetBackdropBorderColor(.31,.33,.36,1)
-    label(frame,"title","TOPLEFT",14,-11):SetText("Mail Steward")
+    frame.title=label(frame,"title","TOPLEFT",14,-11,260)
+    frame.changeTask=button(frame,"Mail tasks",84,22,function() choose("choose") end)
+    frame.changeTask:SetPoint("TOPRIGHT",-38,-8)
+    frame.tasks={}
+    for _,key in ipairs(taskOrder) do
+        local taskKey=key
+        frame.tasks[key]=button(frame,taskLabels[key],406,29,function() choose(taskKey) end)
+    end
     local close = button(frame,"×",22,22,function() frame:Hide() end)
     close:SetPoint("TOPRIGHT",-8,-8)
     frame.rows = {}
@@ -240,7 +374,29 @@ local function build(anchor)
             if self.row and self.row.item.link then
                 GameTooltip:SetOwner(self,"ANCHOR_LEFT")
                 GameTooltip:SetHyperlink(self.row.item.link)
-                GameTooltip:AddLine(self.row.item.result.reason or self.row.reason,1,1,1,true)
+                local source=keepSource(self.row)
+                if source then
+                    local row=self.row
+                    GameTooltip:AddLine(source.." recommends keeping this stack.",1,.83,.3,true)
+                    for _,decision in ipairs(row.item.sharedRows or {}) do
+                        local item=decision.item
+                        if source=="Bag Steward" and item and item.bag==row.slot.bag and item.slot==row.slot.slot
+                            and decision.verdict=="Keep" and decision.reason and decision.reason~="Keep" then
+                            GameTooltip:AddLine(decision.reason,1,1,1,true)
+                            break
+                        end
+                    end
+                    if row.to then
+                        GameTooltip:AddLine((selected(row) and "Selected for " or "If selected, mail to ")..row.to..".",1,1,1,true)
+                    end
+                else
+                    GameTooltip:AddLine(self.row.item.result.reason or self.row.reason,1,1,1,true)
+                end
+                local upgrade=self.row.item.result.altUpgrade
+                if upgrade and upgrade.kind=="equipment" and upgrade.previousLink then
+                    local previous=ns.Util.LinkName(upgrade.previousLink)
+                    if previous then GameTooltip:AddLine("Replaces "..previous,1,1,1,true) end
+                end
                 GameTooltip:Show()
             end
         end)
@@ -262,8 +418,71 @@ local function build(anchor)
     frame.status=api.Text(frame,"small","LEFT")
     frame.status:SetPoint("TOPLEFT",frame,"BOTTOMLEFT",12,42)
     frame.status:SetWidth(242)
-    frame.send=control("Send selected",142,276,37,send)
+    -- Only confirmation callbacks can supply recipient approval to send.
+    frame.send=control("Send selected",142,276,37,function() send() end)
     frame:SetScript("OnShow",refresh)
+    frame:SetScript("OnHide",function() if ns.SyncUpgradeDraft then ns.SyncUpgradeDraft() end end)
+end
+
+local launcherPage, launcher
+local watched, queued = {}, false
+local layout
+local function queueLayout()
+    if queued then return end
+    queued=true
+    C_Timer.After(0,function()
+        queued=false
+        local pane,anchor=sendPage()
+        if pane and pane==launcherPage and pane:IsVisible() and anchor then layout(anchor) end
+    end)
+end
+
+-- Posty positions Quick Recipients after the scaled Quick Attach columns.
+-- Measure visible edges in mailbox units, including when either module is off.
+local function postyEdge(anchor,right)
+    local edge=right
+    local function include(control)
+        if not control then return end
+        if not watched[control] then
+            watched[control]=true
+            control:HookScript("OnShow",queueLayout)
+            control:HookScript("OnHide",queueLayout)
+            control:HookScript("OnSizeChanged",queueLayout)
+        end
+        local x=control:IsVisible() and control:GetRight()
+        if x then edge=math.max(edge,x*control:GetEffectiveScale()/anchor:GetEffectiveScale()) end
+    end
+    include(_G.PostyQR_Frame)
+    local i=1
+    while _G["Postal_QuickAttachButton"..i] do
+        include(_G["Postal_QuickAttachButton"..i])
+        i=i+1
+    end
+    return edge
+end
+
+layout=function(anchor)
+    local right=anchor:GetRight()
+    local edge=right
+    if right and anchor==_G.MailFrame then edge=postyEdge(anchor,right) end
+    local gap=8
+    local leftSpace=(anchor:GetLeft() or 0)-gap
+    local rightSpace=UIParent:GetWidth()*UIParent:GetEffectiveScale()/anchor:GetEffectiveScale()-(edge or 0)-gap
+    local width=frame and frame:GetWidth() or 430
+    local extra=right and edge-right or 0
+    local left=right and rightSpace<width and (leftSpace>=width or (extra>0 and leftSpace>rightSpace))
+    local space=left and leftSpace or rightSpace
+    local scale=extra>0 and space>0 and math.min(1,space/width) or 1
+    local function dock(widget,y)
+        if not widget then return end
+        widget:ClearAllPoints()
+        widget:SetScale(scale)
+        local ratio=anchor:GetEffectiveScale()/widget:GetEffectiveScale()
+        if left then widget:SetPoint("TOPRIGHT",anchor,"TOPLEFT",-gap*ratio,y*ratio)
+        else widget:SetPoint("TOPLEFT",anchor,"TOPRIGHT",(extra+gap)*ratio,y*ratio) end
+    end
+    dock(launcher,-4)
+    dock(frame,-35)
 end
 
 local function show()
@@ -271,28 +490,22 @@ local function show()
     if not pane or not pane:IsVisible() or not anchor then return end
     if not frame then build(anchor) end
     frame:SetParent(anchor)
-    frame:ClearAllPoints()
-    local right = anchor:GetRight()
-    if right and right + frame:GetWidth() + 10 > UIParent:GetWidth() * UIParent:GetEffectiveScale()/anchor:GetEffectiveScale()
-        and (anchor:GetLeft() or 0) > frame:GetWidth()+10 then
-        frame:SetPoint("TOPRIGHT",anchor,"TOPLEFT",-8,-35)
-    else
-        frame:SetPoint("TOPLEFT",anchor,"TOPRIGHT",8,-35)
-    end
+    layout(anchor)
     if frame:IsShown() then refresh() else frame:Show() end
 end
 
-local launcherPage
 local function install()
     local pane, anchor = sendPage()
     if not pane or not anchor or launcherPage == pane then return end
     launcherPage = pane
-    local launcher = button(pane.frame or pane,"Mail Steward",124,25,function()
+    launcher = button(pane.frame or pane,"Mail Steward",124,25,function()
         if frame and frame:IsVisible() then frame:Hide() else show() end
     end)
-    launcher:SetPoint("TOPLEFT",anchor,"TOPRIGHT",8,-4)
     local function opened()
-        if ns.Features.On("autoOpen") then show() end
+        if pane~=launcherPage then return end
+        if ns.Features.On("autoOpen") then show() else layout(anchor) end
+        -- Let Posty's own OnShow finish laying out its recipients first.
+        if anchor==_G.MailFrame then queueLayout() end
     end
     pane:HookScript("OnShow",opened)
     pane:HookScript("OnHide",function()
@@ -306,9 +519,11 @@ ns.On("PLAYER_ENTERING_WORLD",install)
 ns.On("MAIL_SHOW",function() C_Timer.After(0,install) end)
 ns.On("MAIL_CLOSED",function()
     choices, excluded, preview, page, note = {}, {}, {}, 1, nil
+    task, allRows = nil, nil
     if frame then frame:Hide() end
 end)
 ns.On("BAG_UPDATE_DELAYED",refresh)
+ns.On("STEWARD_ORDERS_CHANGED",function() note=nil; refresh() end)
 ns.On("PLAYER_MONEY",refresh)
 ns.On("MAIL_SEND_INFO_UPDATE",function() note=nil; refresh() end)
 ns.Bags.OnInputsChanged(function(_, lazy)
@@ -316,7 +531,11 @@ ns.Bags.OnInputsChanged(function(_, lazy)
 end)
 mailer.OnChanged(function() note=mailer.Status(); refresh() end)
 SLASH_DAYLIGHTOUTGOINGMAIL1="/outmail"
-SlashCmdList.DAYLIGHTOUTGOINGMAIL=function()
+SlashCmdList.DAYLIGHTOUTGOINGMAIL=function(input)
+    if input and input:lower():match("^%s*orders?%s*$") then
+        ns.Orders.Show(ns.DaylightSendTab() and ns.Orders.Count()>0)
+        return
+    end
     if ns.DaylightSendTab() then show() else ns.SettingsUI.Show(UIParent) end
 end
 
@@ -325,12 +544,15 @@ if broker then
     broker:NewDataObject("Daylight Outgoing Mail", {
         type="launcher", icon="Interface\\Icons\\INV_Letter_15", label="Mail Steward",
         OnClick=function(_, mouse)
-            if mouse == "RightButton" then ns.RoutesUI.Show(UIParent) else SlashCmdList.DAYLIGHTOUTGOINGMAIL() end
+            if mouse == "RightButton" then ns.RoutesUI.Show(UIParent)
+            elseif IsShiftKeyDown() then SlashCmdList.DAYLIGHTOUTGOINGMAIL("orders")
+            else SlashCmdList.DAYLIGHTOUTGOINGMAIL() end
         end,
         OnTooltipShow=function(tip)
             tip:AddLine("Mail Steward")
             tip:AddLine(ns.DaylightSendTab() and "Click to review outgoing stacks." or "Click for mail settings.")
             tip:AddLine("Right-click for routing.")
+            tip:AddLine("Shift-click for orders.")
         end,
     })
 end

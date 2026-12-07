@@ -1,10 +1,10 @@
 ## Interface: 16001
 ## Title: Mail Steward
-## Notes: Review suggested stacks and send chosen items to your bank alt or profession contacts from your mailbox.
+## Notes: Request items from your bank alt, fill orders, and review bank mail and upgrades for alts.
 ## Author: Baraius
-## Version: 1.3.0
+## Version: 1.6.1
 ## X-Curse-Project-ID: 1836108
-## OptionalDeps: DaylightUI, ForeverForge, ForeverForge_UI, BagSteward, ItemTree, Auctionator, TradeSkillMaster, DisenchantValue, Disenchantry
+## OptionalDeps: DaylightUI, ForeverForge, ForeverForge_UI, BagSteward, AltSteward, ItemTree, Auctionator, TradeSkillMaster, DisenchantValue, Disenchantry
 ## SavedVariables: DaylightOutgoingMailDB
 ## SavedVariablesPerCharacter: DaylightOutgoingMailCharDB
 
@@ -18,4 +18,7 @@ Options.lua
 DraftDefaults.lua
 Draft.lua
 SendGuard.lua
+Orders.lua
+OrderDraft.lua
+OrderUI.lua
 Panel.lua

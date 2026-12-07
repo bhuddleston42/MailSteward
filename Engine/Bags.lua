@@ -282,7 +282,7 @@ end
 function Bags.ApplySendSwitches(item, settings, priced)
     local r = item.result
     if settings.forTags or settings.hold or type(r) ~= "table" then return end
-    if r.to or r.held or r.pinned or r.altPick then return end
+    if r.to or r.held or r.pinned or r.altPick or r.altMailExcluded then return end
     local tag = ns.Valuation.Verdict(item, ns.Config.BanksHere())
     local key = tag and ns.Valuation.SEND[tag]
     if not key then return end
@@ -413,6 +413,9 @@ local function decide(item, ctx)
     local settings, routes, price = ctx.settings, ctx.routes, item.price
     local own = ns.Valuation.Evaluate(item, price, settings)
     if ns.StewardMailDecision then own=ns.StewardMailDecision(item,own,settings) end
+    if own.altUpgrade or own.altBagUpgrade or own.altMailExcluded then
+        return {own=own,result=copy(own),choices={}}
+    end
     local diverted, capped, past, beaten = ns.Routes.Divert(item, own, price, settings, routes)
     local result = diverted
     if not diverted then

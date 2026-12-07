@@ -361,6 +361,7 @@ function Characters.Record()
     local key = Characters.Key(name, realm, faction)
     local _, source = Characters.Realm()
     local id, old = Characters.ServerID(), DaylightOutgoingMailDB.characters[key]
+    entry.guid = call(UnitGUID, "player") or (type(old) == "table" and old.guid or nil)
     entry.server = type(old) == "table" and old.server or nil
     -- A login without a GUID never erases the server ID the record has (Codex review, third pass).
     if id and (source == "game" or source == "saved") then entry.server = id end

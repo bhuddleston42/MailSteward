@@ -1,6 +1,17 @@
 local _,ns=...
 local ready=false
+local watchedSteward,watchedRoster
 local function steward() return BagSteward and BagSteward.initialized and BagSteward end
+local function upgradeOf(row)
+    return row and (row.altEquipmentUpgrade or row.altBagUpgrade)
+end
+local function upgradeProviders(bs,upgrade)
+    if not bs or not AltSteward or type(upgrade)~="table" then return end
+    if upgrade.kind=="equipment" then
+        return bs.CanMailAltEquipment,AltSteward.RecordEquipmentUpgradeDelivery
+    end
+    return bs.CanMailAltBag,AltSteward.RecordBagUpgradeDelivery
+end
 local function exact(id,link,slot)
     local bs=steward()
     local row=bs and slot and slot.bag~=nil and slot.slot~=nil and bs.bySlot[slot.bag..":"..slot.slot]
@@ -9,6 +20,14 @@ end
 function ns.PrepareStewardMail()
     local bs=steward()
     ready=bs~=nil
+    if AltSteward and AltSteward~=watchedRoster and AltSteward.SetCharacterHidden and hooksecurefunc then
+        watchedRoster=AltSteward
+        hooksecurefunc(AltSteward,"SetCharacterHidden",function() ns.Bags.InputsChanged("Alt roster",false) end)
+    end
+    if bs and bs~=watchedSteward and bs.SetAltBagExcluded and hooksecurefunc then
+        watchedSteward=bs
+        hooksecurefunc(bs,"SetAltBagExcluded",function() ns.Bags.InputsChanged("Alt mail choice",false) end)
+    end
     if bs then bs.Scan() end
 end
 
@@ -21,7 +40,11 @@ function ns.StewardMailGroups(groups)
         local buckets,order={},{}
         for _,slot in ipairs(item.slots) do
             local row=exact(item.itemID,item.link,slot)
+            -- Each recommended physical upgrade fills one slot, even when several
+            -- copies share a link and recipient. Preserve that identity through Part.
             local key=row and row.verdict or "Review"
+            if upgradeOf(row) then key=slot end
+            if row and row.altMailExcluded then key="Excluded from alt mail" end
             if not buckets[key] then buckets[key]={slots={},rows={}};order[#order+1]=key end
             local bucket=buckets[key]
             bucket.slots[#bucket.slots+1]=slot
@@ -39,7 +62,24 @@ end
 
 function ns.StewardMailDecision(item,own,settings)
     local row=item.sharedRows and item.sharedRows[1]
-    if not row or ns.Valuation.HardKeep(own) or item.pin then return own end
+    if not row or ns.Valuation.HardKeep(own) then return own end
+    if row.altMailExcluded then
+        return {action="keep",reason="Removed from alt mail",altMailExcluded=true,vendor=own.vendor}
+    end
+    if item.pin then return own end
+    if row.verdict=="Send to alt" then
+        local upgrade=upgradeOf(row)
+        local validate,record=upgradeProviders(steward(),upgrade)
+        if type(upgrade)=="table" and type(upgrade.name)=="string" and upgrade.name~="" and
+            item.stacks==1 and item.count==1 and item.bound~=true and
+            type(validate)=="function" and type(record)=="function" then
+            return {action="mail",route="altUpgrade",to=upgrade.name,
+                what=upgrade.kind=="equipment" and "Equipment upgrade" or "Bag upgrade",
+                reason=row.reason,altUpgrade=upgrade,altBagUpgrade=row.altBagUpgrade,
+                postage=settings.postage or 30,vendor=own.vendor}
+        end
+        return {action="keep",reason="Alt upgrade unavailable",altMailExcluded=true,vendor=own.vendor}
+    end
     if row.verdict=="Keep" then return own end -- offered keeps remain unchecked and explicitly selectable
     if row.verdict~="AH" and row.verdict~="Bank" then
         return {action="keep",kind=ns.Valuation.K.notWorth,reason="Bag Steward: "..row.verdict,
@@ -59,9 +99,61 @@ function ns.StewardMailDecision(item,own,settings)
     return r
 end
 
+-- Called with the actual letter recipient before attaching and before dispatch.
+-- An attached item has left its original bag slot, so use its confirmed source
+-- identity and recheck the planned recipient slot against current account data.
+local function validateUpgrade(stack,recipient,staged,attached)
+    local bs=steward()
+    local part=stack and stack.item
+    local result=part and part.result
+    local upgrade=result and (result.altUpgrade or result.altBagUpgrade)
+    local row=part and part.sharedRows and part.sharedRows[1]
+    local source=row and row.item
+    local to=ns.Characters.CleanSpaces(recipient)
+    local why="Alt upgrade changed. Review the recipients again."
+    local validate,record=upgradeProviders(bs,upgrade)
+    if type(validate)~="function" or type(record)~="function"
+        or not source or type(upgrade)~="table" or result.route~="altUpgrade"
+        or type(upgrade.name)~="string" or result.to~=upgrade.name or not to
+        or to:lower()~=upgrade.name:lower() or source.id~=stack.itemID
+        or source.link~=stack.link or source.count~=1 or stack.count~=1 or stack.slot~=source.slot
+        or stack.bag~=source.bag or ns.Pins and ns.Pins.Effective(source.id) then return false,why end
+    local item=source
+    if not staged then
+        item=bs.ReadItem and bs.ReadItem(stack.bag,stack.slot)
+        if not item or item.id~=source.id or item.link~=source.link or item.count~=1
+            or (source.guid and source.guid~=item.guid) then return false,why end
+    end
+    local claims={}
+    for _,other in ipairs(attached or {}) do
+        if other.altUpgrade and not ns.Mailer.ReserveUpgradeSlots(claims,other.altUpgrade) then return false,why end
+    end
+    if not validate(item,upgrade) then return false,why end
+    return true
+end
+ns.ValidateAltBagUpgrade=validateUpgrade
+ns.ValidateAltEquipmentUpgrade=validateUpgrade
+
 function ns.SharedItemAdvice(id,link,stack)
     local bs=steward()
     if not bs then return false end
+    local result=stack and stack.item and stack.item.result
+    local current=exact(id,link,stack)
+    if current and current.altMailExcluded then return true,"Removed from alt mail" end
+    if stack and stack.item and bs.IsAltBagExcluded then
+        for _,source in ipairs(stack.item.sharedRows or {}) do
+            local i=source.item
+            if i and i.bag==stack.bag and i.slot==stack.slot and i.id==id and i.link==link
+                and bs.IsAltBagExcluded(i) then return true,"Removed from alt mail" end
+        end
+    end
+    if result and result.route=="altUpgrade" then
+        local row=current
+        local upgrade=upgradeOf(row)
+        if row and row.verdict=="Send to alt" and type(upgrade)=="table"
+            and (result.altUpgrade or result.altBagUpgrade)==upgrade and result.to==upgrade.name then return true,"" end
+        return true,"Alt upgrade changed"
+    end
     if bs.char.ignored[id] then return true,"Bag Steward: Keep" end
     if bs.char.banked and bs.char.banked[id] then return true,"" end
     local row=exact(id,link,stack)
@@ -93,6 +185,10 @@ function ns.SharedItemAdvice(id,link,stack)
     -- releases and restores are honored directly; native send guards still run.
     if bs.char.releasedKeeps[id] and bs.EvaluateUsingProvider then
         row=bs.EvaluateUsingProvider(row.item,bs.context,bs.db)
+    end
+    if row.altMailExcluded then return true,"Removed from alt mail" end
+    if row.verdict=="Send to alt" and not (stack and stack.item and stack.item.pin) then
+        return true,"Reserved for alt upgrade"
     end
     if row.verdict=="Keep" then return true,"Bag Steward: Keep" end
     if row.verdict=="AH" or row.verdict=="Bank" then return true,"" end

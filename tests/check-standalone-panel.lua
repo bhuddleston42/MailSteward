@@ -94,10 +94,14 @@ local ns = {
     end,
     SettingsUI={Show=noop},
 }
+local sender={On=noop,Util={Signal=function() return {} end,NameKey=function(s)return s and s:lower() end}}
+assert(loadfile(arg[1].."/Engine/Mailer.lua"))("DaylightOutgoingMail",sender)
+ns.Mailer.UpgradeDraftChoice=sender.Mailer.UpgradeDraftChoice
+ns.Mailer.UpgradeIdentity=sender.Mailer.UpgradeIdentity
 assert(loadstring(PANEL))("DaylightOutgoingMail", ns)
 -- Short aliases register conditionally after login; the stable handler exists now.
 assert(SLASH_DAYLIGHTOUTGOINGMAIL1 == "/outmail" and type(SlashCmdList.DAYLIGHTOUTGOINGMAIL)=="function")
-local function click(w) assert(w:IsVisible() and w.enabled); w.scripts.OnClick(w) end
+local function click(w) assert(w:IsVisible() and w.enabled); w.scripts.OnClick(w,"LeftButton",false) end
 local function checked(w) return w.check.value:find("[X]", 1, true) ~= nil end
 local function resetVisit()
     events.MAIL_CLOSED()
@@ -108,6 +112,29 @@ local f = assert(DaylightOutgoingMailPanel)
 assert(f.parent == anchor and f:IsVisible() and f.point == "TOPRIGHT")
 assert(f.rows[1].row.to=="Anne" and not checked(f.rows[1]))
 assert(f.rows[2].row.to=="Zed" and checked(f.rows[2]) and checked(f.rows[3]))
+assert(f.rows[1].route.value=="Keep on this character" and f.rows[1].keep.value=="ItemTree")
+do
+    local oldAdvice,oldTip=ns.ItemTreeAdvice,GameTooltip
+    ns.ItemTreeAdvice=function()return "Bag Steward: Keep" end
+    b.sharedRows={{verdict="Keep",item={bag=0,slot=3},reason="Needed for cooking"}}
+    events.BAG_UPDATE_DELAYED()
+    assert(not f.send.enabled and f.status.value:find("All stacks marked Keep",1,true))
+    for i=1,3 do
+        local row=f.rows[i]
+        assert(not checked(row) and row.route.value=="Keep on this character" and row.keep.value=="Bag Steward")
+    end
+    local tip={}
+    GameTooltip={SetOwner=noop,SetHyperlink=noop,AddLine=function(_,line)tip[#tip+1]=line end,Show=noop}
+    f.rows[1].scripts.OnEnter(f.rows[1])
+    assert(tip[2]=="Needed for cooking" and tip[3]:find("If selected, mail to Anne",1,true) and not table.concat(tip):find("Auction"))
+    click(f.rows[1])
+    assert(checked(f.rows[1]) and f.rows[1].route.value=="Anne  ·  Auction" and f.rows[1].keep.value=="Keep overridden")
+    click(f.rows[1])
+    assert(not f.send.enabled and f.rows[1].route.value=="Keep on this character")
+    b.sharedRows=nil
+    ns.ItemTreeAdvice,GameTooltip=oldAdvice,oldTip
+    resetVisit()
+end
 local menuOpened=0
 ns.ShowStewardItemMenu=function(row,owner)assert(row==owner.row);menuOpened=menuOpened+1 end
 f.rows[1].scripts.OnClick(f.rows[1],"RightButton")
@@ -132,6 +159,7 @@ compose.Clear()
 pane.to:SetText(pane.to:GetText());pane.subject:SetText(pane.subject:GetText())
 assert(not ns.OutgoingDraftHasText(),"Clear and helper refill must not block Send selected")
 click(f.rows[2]); click(f.send)
+assert(#sent==1,"normal LeftButton click must start the batch: "..tostring(f.status.value))
 assert(pane.to:GetText()=="Anne" and pane.subject:GetText()=="Outgoing Mail")
 assert(sent[1].draft.to=="Anne" and sent[1].draft.subject=="Outgoing Mail")
 assert(#sent==1 and #sent[1].items==1 and sent[1].items[1].slots[1].slot==2)
@@ -238,4 +266,84 @@ assert(checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]) and 
 busy=true; click(f.send); assert(stops==1)
 pane:Hide(); assert(stops==2 and not f:IsVisible() and not ns.DaylightSendTab())
 busy=false; pane:Show(); assert(ns.DaylightSendTab() and f:IsVisible())
+local gift=item(19,"Recipient Kal",{{bag=0,slot=5,count=1}})
+gift.result.route="altUpgrade";gift.result.what="Bag upgrade"
+gift.sharedRows={{item={guid="Item-19"}}}
+gift.result.altBagUpgrade={name="Recipient Kal",guid="Player-r",at=11,size=6,slot=1,capacity=10}
+bank=nil;data.mail={gift};resetVisit();pane.to:SetText("Recipient Kal")
+priorSendCount=#sent;bankPopup=nil;click(f.send)
+assert(#sent==priorSendCount+1 and not bankPopup and not bank,"matching upgrade needs no bank setting")
+pane.to:SetText("Other Kal");pane.body:SetText("Authored draft")
+priorSendCount=#sent;click(f.send)
+assert(#sent==priorSendCount and bankPopup.key=="MAILSTEWARD_UPGRADE_RECIPIENTS")
+assert(bankPopup.text:find("Other Kal",1,true) and bankPopup.text:find("Recipient Kal",1,true))
+pane.body:SetText("New edit");StaticPopupDialogs[bankPopup.key].OnAccept(nil,bankPopup.data)
+assert(#sent==priorSendCount and not bank,"stale prompt protects subsequent draft edits")
+click(f.send);StaticPopupDialogs[bankPopup.key].OnAccept(nil,bankPopup.data)
+assert(#sent==priorSendCount+1 and sent[#sent].items[1].result.to=="Recipient Kal" and not bank)
+-- Mixed work opens the task chooser. It must never dispatch on navigation,
+-- apply a previous task's approval or silently broaden an emptied selection.
+local shirt=item(20,"Second Kal",{{bag=1,slot=3,count=1}})
+shirt.result.route="altUpgrade";shirt.result.what="Equipment upgrade"
+shirt.result.altUpgrade={kind="equipment",guid="Player-s",name="Second Kal",slot=5,slotName="Chest",
+    itemLink=shirt.link,itemID=20,at=12,gain=18,previousLink="[Old robe]"}
+shirt.sharedRows={{item={guid="Item-20"}}}
+bank="Chosen Bank";pane.to:SetText("");pane.body:SetText("")
+local bankItem=item(17,nil,{{bag=0,slot=2,count=1}})
+data.mail={gift,shirt,bankItem,a};resetVisit()
+priorSendCount=#sent
+assert(f.tasks.bank:IsVisible() and f.tasks.upgrades:IsVisible() and f.tasks.other:IsVisible())
+assert(f.tasks.upgrades.text.value:find("(2)",1,true) and not f.send:IsVisible() and not f.rows[1]:IsVisible())
+click(f.tasks.bank);assert(f.rows[1].row.to==bank and not f.rows[2]:IsVisible() and #sent==priorSendCount)
+assert(pane.to:GetText()==bank and pane.subject:GetText()=="Linen Cloth","bank mail fills To and preserves the authored subject")
+click(f.send);assert(#sent==priorSendCount+1 and #sent[#sent].items==1 and sent[#sent].items[1].itemID==17)
+click(f.changeTask);click(f.tasks.upgrades)
+assert(f.rows[2].route.value:find("Chest upgrade",1,true) and not f.rows[3]:IsVisible())
+click(f.rows[1]);click(f.changeTask);click(f.tasks.upgrades)
+assert(not checked(f.rows[1]) and checked(f.rows[2]))
+assert(pane.to:GetText()==bank,"authored subject preserves existing draft")
+compose.Clear()
+assert(pane.to:GetText()=="Second Kal","single selected upgrade owns the helper To")
+click(f.rows[1])
+assert(pane.to:GetText()=="","two selected alts must not suggest one recipient")
+click(f.rows[1]);compose.Fill(pane)
+assert(pane.to:GetText()=="Second Kal" and ns.IsOutgoingDefault(pane.to),"queued Fill follows selection")
+click(f.changeTask);click(f.tasks.bank)
+assert(pane.to:GetText()==bank,"return to bank restores bank default")
+click(f.changeTask);click(f.tasks.upgrades)
+pane.to:SetText("Wrong Recipient");priorSendCount=#sent
+click(f.send);local pending=bankPopup
+click(f.changeTask);click(f.tasks.bank);StaticPopupDialogs[pending.key].OnAccept(nil,pending.data)
+assert(pane.to:GetText()=="Wrong Recipient","bank task preserves a typed recipient for mismatch review")
+assert(#sent==priorSendCount,"an upgrade confirmation cannot send bank mail")
+click(f.changeTask);click(f.tasks.upgrades);pane.to:SetText("Second Kal");click(f.send)
+assert(#sent==priorSendCount+1 and #sent[#sent].items==1 and sent[#sent].items[1].itemID==20)
+data.mail={bankItem,a};events.BAG_UPDATE_DELAYED()
+assert(not f.send.enabled and not f.rows[1]:IsVisible() and f.changeTask:IsVisible())
+click(f.changeTask);click(f.tasks.other)
+assert(f.rows[1].row.item==a and f.rows[2].row.item==a and not f.rows[3]:IsVisible())
+click(f.changeTask);click(f.tasks.all)
+assert(f.rows[1]:IsVisible() and f.rows[3]:IsVisible())
+pane:Hide()
+pane.to:SetText("");pane.subject:SetText("")
+pane:Show()
+assert(pane.to:GetText()==bank and pane.subject:GetText()=="Outgoing Mail","Send tab restores defaults even with a cached Fill function")
+local openOrders, orderDraft, ordersMode = 2, false
+ns.Orders={Count=function() return openOrders end, DraftActive=function() return orderDraft end,
+    Show=function(mailbox) ordersMode=mailbox end}
+data.mail={};resetVisit()
+assert(f.tasks.orders:IsVisible() and not f.send:IsVisible(),"bank alt with only orders sees tasks")
+click(f.tasks.orders)
+assert(ordersMode and f.tasks.orders.text.value=="Fill orders (2)","orders open for draft preparation")
+data.mail={bankItem};events.BAG_UPDATE_DELAYED()
+click(f.tasks.bank)
+orderDraft=true;events.STEWARD_ORDERS_CHANGED()
+assert(not f.send.enabled and f.status.value:find("Review the order",1,true),"order draft cannot be batched")
+local prior=#sent
+f.send.scripts.OnClick(f.send,"LeftButton",false)
+assert(#sent==prior,"order review never dispatches via Send selected")
+orderDraft=false;openOrders=0;events.STEWARD_ORDERS_CHANGED()
+assert(f.send.enabled,"ordinary sending returns after clearing an order")
+SlashCmdList.DAYLIGHTOUTGOINGMAIL("orders")
+assert(ordersMode==false,"requester can create orders while at the mailbox")
 print("Standalone panel passed stack selection, ItemTree, partial postage, bag moves, recipient changes, all draft fields, attachments, Stop and Send-tab lifecycle.")

@@ -1,4 +1,4 @@
-local ns = {}
+local ns,secureHooks = {},{}
 unpack = unpack or table.unpack
 table.maxn = table.maxn or function(t) local last=0; for k in pairs(t) do if type(k)=="number" and k>last then last=k end end; return last end
 local errors = {}
@@ -68,6 +68,8 @@ assert(loadfile((arg[1] or ".").."/Engine/ClassSkills.lua"))("DaylightOutgoingMa
 assert(loadfile((arg[1] or ".").."/Engine/Routes.lua"))("DaylightOutgoingMail",ns)
 assert(loadfile((arg[1] or ".").."/Engine/Contacts.lua"))("DaylightOutgoingMail",ns)
 assert(loadfile((arg[1] or ".").."/Engine/Bags.lua"))("DaylightOutgoingMail",ns)
+hooksecurefunc=function(name,fn) secureHooks[name]=fn end
+SendMailFrame_EnableSendMailButton=function()end
 assert(loadfile((arg[1] or ".").."/Engine/Mailer.lua"))("DaylightOutgoingMail",ns)
 assert(loadfile((arg[1] or ".").."/StewardBridge.lua"))("DaylightOutgoingMail",ns)
 end
@@ -278,3 +280,260 @@ page.body:SetText("New unsent letter");complete()
 assert(page.body:GetText()=="New unsent letter")
 assert(#errors==0,table.concat(errors,"\n"))
 print("Draft combining: 4+10 overflow, full draft, distinct recipients, subjects/body, manual Keeps, native auto-subject, swaps/counts/edits/money, Stop/failure/postage and confirmed cleanup passed.")
+
+local delivered,stage={},{}
+AltSteward={RecordBagUpgradeDelivery=function(u) delivered[#delivered+1]=u end}
+local validFresh,validStaged=true,true
+ns.ValidateAltBagUpgrade=function(stack,to,staged,attached)
+    assert(stack.item.result.to==to and stack.altBagUpgrade.name==to)
+    stage[#stage+1]=staged and "staged" or "fresh"
+    if staged then
+        assert(attached and #attached>0,"validate staged gift among the actual attachments")
+        return validStaged,"Alt no longer needs this bag."
+    end
+    return validFresh,"Alt no longer needs this bag."
+end
+local function gift()
+    local it=take(1,true)
+    it.result.route="altUpgrade";it.result.to="Recipient Kal";it.result.what="Bag upgrade"
+    it.result.altBagUpgrade={name="Recipient Kal",guid="Player-R",slot=1,size=6,at=100,capacity=12}
+    return it
+end
+prepare(0,"Recipient Kal");local offer=gift()
+assert(m.Start({offer},nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+assert(stage[#stage]=="fresh" and #attachments==1 and #delivered==0)
+drain();assert(stage[#stage]=="staged" and #outgoing==1 and outgoing[1].to=="Recipient Kal" and #delivered==0)
+local frozen=m.state.mails[1].attached[1].altBagUpgrade
+offer.result.altBagUpgrade.name="Edited Elsewhere";complete()
+assert(#delivered==1 and delivered[1]==frozen and delivered[1].name=="Recipient Kal")
+ns.Fire("MAIL_SEND_SUCCESS");assert(#delivered==1,"no double credit")
+prepare(0,"Recipient Kal");validFresh=false
+assert(m.Start({gift()},nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+drain();assert(#outgoing==0 and #attachments==0 and #delivered==1,"stale bag rejected before attach")
+prepare(0,"Recipient Kal");validFresh=true;validStaged=false
+assert(m.Start({gift()},nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+assert(#attachments==1);drain()
+assert(#outgoing==0 and not m.Busy() and #delivered==1,"manual Keep override cannot bypass a stale gift")
+prepare(0,"Recipient Kal");validStaged=true;offer=gift()
+assert(m.Start({offer},nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+offer.result.altBagUpgrade.slot=2;drain()
+assert(#outgoing==0 and #delivered==1,"recipient slot cannot be swapped while staged")
+prepare(0,"Recipient Kal")
+assert(m.Start({gift()},nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+drain();ns.Fire("MAIL_FAILED");ns.Fire("MAIL_SEND_SUCCESS")
+assert(#outgoing==1 and #delivered==1,"failed or unrelated send never credits a bag")
+prepare(0,"Recipient Kal")
+assert(m.Start({gift()},nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+drain();m.Stop("timeout");complete();assert(#delivered==2,"late actual success credits once")
+prepare(1,"Draft Owner");offer=gift();draft=assert(ns.ReadOutgoingDraft())
+local approval,question=m.UpgradeDraftChoice({offer},nil,draft)
+assert(approval and question:find("Draft Owner",1,true) and question:find("Recipient Kal",1,true))
+assert(not m.Start({offer},nil,ns.Config.Values(),draft) and #attachments==1 and #outgoing==0)
+assert(m.Start({offer},nil,ns.Config.Values(),draft,approval))
+drain();assert(outgoing[1].to=="Draft Owner" and outgoing[1].count==1)
+complete();drain();assert(outgoing[2].to=="Recipient Kal" and #delivered==2)
+complete();assert(#delivered==3,"only the confirmed upgrade letter credits delivery")
+prepare(1,"Recipient Kal-OtherRealm");offer=gift();draft=assert(ns.ReadOutgoingDraft())
+approval,question=m.UpgradeDraftChoice({offer},nil,draft)
+assert(approval and question:find("Recipient Kal-OtherRealm",1,true))
+assert(m.Start({offer},nil,ns.Config.Values(),draft,approval))
+drain();assert(outgoing[1].to=="Recipient Kal-OtherRealm" and outgoing[1].count==1)
+complete();drain();assert(outgoing[2].to=="Recipient Kal" and #delivered==3)
+complete();assert(#delivered==4)
+prepare(0,"rEcipient   Kal")
+assert(not m.UpgradeDraftChoice({gift()},nil,assert(ns.ReadOutgoingDraft())),"cosmetic case and space do not create a conflict")
+prepare(0,"Recipient Kal")
+SendMail=function() error("synchronous dispatch failure") end
+assert(m.Start({gift()},nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+drain();ns.Fire("MAIL_SEND_SUCCESS")
+assert(not m.WaitingForConfirmation() and #delivered==4,"undispatched letter cannot credit later unrelated success")
+print("Direct upgrades passed preview/staged recipient checks, stale advice, failure, confirmed and late success, and a filled draft addressed elsewhere.")
+
+-- Real scan, grouping, plan, draft adoption, staged validation and success,
+-- with the two optional Stewards supplying recorded equipment facts.
+do
+    local gearReceipts,checks,rows={},{},{}
+    local valid=true
+    BagSteward={initialized=true,db={},char={ignored={},banked={},releasedKeeps={}},bySlot=rows,
+        Scan=function() end,ReadItem=function(b,s) return rows[b..":"..s].item end,
+        CanMailAltEquipment=function(source,u)
+            checks[#checks+1]=u.signature
+            return valid and u.kind=="equipment" and u.itemID==source.id and u.itemLink==source.link
+        end}
+    AltSteward.RecordEquipmentUpgradeDelivery=function(u) gearReceipts[#gearReceipts+1]=u end
+    SendMail=function(to,subject,body) outgoing[#outgoing+1]={to=to,subject=subject,body=body,count=#attachments} end
+    local function snapshot(slots)
+        inv={}
+        for i,slot in ipairs(slots) do
+            inv[i]=item(1900+i,1)
+            local source={id=inv[i].itemID,link=inv[i].hyperlink,bag=0,slot=i,count=1,guid="Item-"..i}
+            local u={kind="equipment",guid="Player-R",name="Recipient Kal",slot=slot,at=101,
+                gain=2,signature="score-"..i,itemID=source.id,itemLink=source.link,previousLink="item:1714"}
+            rows["0:"..i]={item=source,verdict="Send to alt",altEquipmentUpgrade=u,reason="Equipment upgrade"}
+        end
+        local scan=ns.Bags.Evaluate()
+        assert(#scan.mail==#slots)
+        for _,r in ipairs(scan.mail) do
+            assert(r.result.route=="altUpgrade" and r.result.altUpgrade.kind=="equipment"
+                and r.result.what=="Equipment upgrade" and r.result.to=="Recipient Kal" and not r.result.altBagUpgrade)
+        end
+        return scan.mail
+    end
+    prepare(0,"Recipient Kal")
+    local gear=snapshot({1,11,12,13,16,17,18})
+    assert(m.Start(gear,nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+    assert(#attachments==#gear and #checks==#gear)
+    drain();assert(#outgoing==1 and outgoing[1].count==#gear and #checks==2*#gear)
+    assert(#gearReceipts==0 and #delivered==4)
+    complete();assert(#gearReceipts==#gear and #delivered==4)
+    ns.Fire("MAIL_SEND_SUCCESS");assert(#gearReceipts==#gear)
+    prepare(0,"Recipient Kal");gear=snapshot({15})
+    local original=gear[1].result.altUpgrade
+    assert(m.Start(gear,nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+    original.signature="replacement stat scale";drain()
+    assert(#outgoing==0 and #gearReceipts==7,"changed comparison stops a staged equipment letter")
+    prepare(0,"Recipient Kal");gear=snapshot({2});valid=false
+    assert(m.Start(gear,nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+    drain();assert(#outgoing==0 and #attachments==0);valid=true
+    prepare(0,"Recipient Kal");gear=snapshot({16,17});rows["0:1"].altEquipmentUpgrade.blocksOffHand=true
+    assert(not m.Start(gear,nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+    assert(#attachments==0 and #gearReceipts==7,"a two-handed setup conflicts with a separate off-hand before attaching")
+    gear=snapshot({11,11})
+    assert(not m.Start(gear,nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+    gear=snapshot({16,17});rows["0:2"].altEquipmentUpgrade.blocksMainHand=true
+    assert(not m.Start(gear,nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+    local claims={}
+    assert(m.ReserveUpgradeSlots(claims,{guid="Player-R",slot=1,kind="equipment"}))
+    assert(m.ReserveUpgradeSlots(claims,{guid="Player-R",slot=1,capacity=12}))
+    assert(m.ReserveUpgradeSlots(claims,{guid="Player-S",slot=1,kind="equipment"}))
+    assert(not m.ReserveUpgradeSlots(claims,{guid="Player-R",slot=1,kind="equipment"}))
+    assert(m.ReserveUpgradeSlots(claims,{guid="Player-R",slot=11,kind="equipment",uniqueKey="category:Q"}))
+    assert(not m.ReserveUpgradeSlots(claims,{guid="Player-R",slot=12,kind="equipment",uniqueKey="category:Q"}))
+    assert(m.ReserveUpgradeSlots(claims,{guid="Player-S",slot=12,kind="equipment",uniqueKey="category:Q"}))
+    print("Equipment routing passed named mail, frozen comparison, conditional delivery, hand and paired-slot conflicts.")
+end
+
+-- Exercise real account records, draft reader, Send guard, sender and receipts.
+-- Only cursor operations, the visible host and the server's answer are faked.
+do
+    prepare(0)
+    BagSteward, AltSteward = nil, nil
+    local function loadPart(file)
+        assert(loadfile((arg[1] or ".").."/"..file..".lua"))("DaylightOutgoingMail",ns)
+    end
+    local actor = "Baruisa Kal"
+    UnitGUID = function() return "Player-"..actor end
+    ns.Characters.Current = function() return actor, "Realm", "Alliance" end
+    ns.Config.BankAlt = function() return "Barbank Kal" end
+    DaylightOutgoingMailDB.characters = {}
+    for _, name in ipairs({"Baruisa Kal", "Barbank Kal"}) do
+        DaylightOutgoingMailDB.characters[name] = {name=name, realm="Realm", faction="Alliance", guid="Player-"..name}
+    end
+    local send = DaylightUI.Mail.Send
+    page.foot = {Set=function() end}
+    page.frame = {}
+    page.IsVisible = function() return true end
+    send.Send = function() error("an order must not bypass the confirmed sender") end
+    send.Render = function() end
+    ns.Compose = function() return send, DaylightUI.Mail end
+    local cursor
+    GetCursorInfo = function() if cursor then return "item",cursor.itemID end end
+    C_Container.SplitContainerItem = function(b,s,n)
+        assert(b==0 and n < inv[s].stackCount)
+        cursor=item(inv[s].itemID,n)
+    end
+    C_Container.PickupContainerItem = function(b,s) cursor=inv[s] end
+    ClickSendMailItemButton = function(index)
+        assert(cursor and not attachments[index])
+        attachments[index],cursor=cursor,nil
+    end
+    ClearCursor = function() cursor=nil end
+    loadPart("Orders")
+    loadPart("SendGuard")
+    loadPart("OrderDraft")
+    local sendCall=SendMail
+    SendMail=function(...)
+        sendCall(...)
+        secureHooks.SendMail()
+    end
+    local o = ns.Orders
+    local function request(n)
+        actor="Baruisa Kal"
+        assert(o.Request(2589,n))
+        actor="Barbank Kal"
+        return o.List()[1].id
+    end
+    local id=request(12)
+    inv={item(2589,20)}
+    page.to:SetText("Another Kal")
+    assert(not o.Prepare(id) and page.to:GetText()=="Another Kal")
+    page.to:SetText("")
+    assert(not o.Prepare(id) and page.body:GetText()=="My letter")
+    page.body:SetText("")
+    page.subject:SetText("")
+    send.state.reply=true
+    assert(not o.Prepare(id))
+    send.state.reply=nil
+    page.gold:SetText("1")
+    assert(not o.Prepare(id))
+    page.gold:SetText("")
+    cursor=item(2589,4)
+    assert(not o.Prepare(id) and cursor.stackCount==4)
+    cursor=nil
+    attachments={item(2589,3)}
+    assert(not o.Prepare(id) and attachments[1].stackCount==3)
+    attachments={}
+    assert(o.Prepare(id))
+    assert(o.DraftQuantity(id)==12 and attachments[1].stackCount==12 and #outgoing==0)
+    assert(not o.Prepare(id) and not m.Start({},nil,nil,ns.ReadOutgoingDraft()))
+    assert(o.List()[1].remaining==12 and page.to:GetText()=="Baruisa Kal")
+    page.to:SetText("Baruisa Kal-Elsewhere")
+    send.Send();assert(not m.Busy())
+    page.to:SetText("Baruisa Kal")
+    attachments[2]=item(1234,3)
+    send.Send();assert(not m.Busy())
+    attachments[2]=nil
+    attachments[1]=item(2589,13)
+    send.Send();assert(not m.Busy())
+    attachments[1]=item(2589,10)
+    send.Send();assert(m.Busy())
+    page.to:SetText("Changed Kal")
+    drain();assert(not m.Busy() and #outgoing==0)
+    page.to:SetText("Baruisa Kal")
+    send.Send();attachments[1]=item(2589,9);drain()
+    assert(not m.Busy() and #outgoing==0)
+    attachments[1]=item(2589,10)
+    send.Send();DaylightOutgoingMailDB.characters["Baruisa Kal"].guid="Player-Reused";drain()
+    assert(not m.Busy() and #outgoing==0)
+    DaylightOutgoingMailDB.characters["Baruisa Kal"].guid="Player-Baruisa Kal"
+    send.Send();drain()
+    assert(m.WaitingForConfirmation() and #outgoing==1 and outgoing[1].to=="Baruisa Kal")
+    ns.Fire("MAIL_FAILED");ns.Fire("MAIL_SEND_SUCCESS")
+    assert(o.List()[1].remaining==12 and o.DraftActive())
+    send.Send();drain();ns.Fire("SECURE_TRANSFER_CANCEL");ns.Fire("MAIL_SEND_SUCCESS")
+    assert(o.List()[1].remaining==12 and not m.WaitingForConfirmation())
+    C_Mail={IsCommandPending=function() return false end}
+    send.Send();drain();secureHooks.SendMailFrame_EnableSendMailButton();ns.Fire("MAIL_SEND_SUCCESS")
+    assert(o.List()[1].remaining==12 and not m.WaitingForConfirmation())
+    send.Send();drain();m.Stop("timeout");secureHooks.SendMail();ns.Fire("MAIL_SEND_SUCCESS")
+    assert(o.List()[1].remaining==12 and not m.WaitingForConfirmation())
+    send.Send();drain();send.Send()
+    assert(#outgoing==5 and o.List()[1].remaining==12)
+    page.body:SetText("A new letter")
+    complete();ns.Fire("MAIL_SEND_SUCCESS")
+    assert(not o.DraftActive() and o.List()[1].remaining==2 and page.body:GetText()=="A new letter")
+    page.body:SetText("")
+    send.kind="native"
+    inv={item(2589,1),item(2589,1)}
+    assert(o.Prepare(id) and #attachments==2)
+    attachments={};ns.Fire("MAIL_SEND_INFO_UPDATE");drain()
+    assert(not o.DraftActive() and o.List()[1].remaining==2)
+    assert(o.Prepare(id))
+    send.Send();drain();m.Stop("timeout")
+    assert(m.PendingOrder() and o.List()[1].remaining==2)
+    send.Send();assert(#outgoing==6)
+    complete();ns.Fire("MAIL_SEND_SUCCESS")
+    assert(#o.List()==0 and not o.DraftActive())
+    assert(#errors==0,table.concat(errors,", "))
+    print("Orders passed protected drafts, exact splits, edits, stop, cancellation, failed send, retry, partial and late confirmation.")
+end
