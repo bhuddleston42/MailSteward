@@ -433,7 +433,8 @@ do
     page.foot = {Set=function() end}
     page.frame = {}
     page.IsVisible = function() return true end
-    send.Send = function() error("an order must not bypass the confirmed sender") end
+    local manualSends = 0
+    send.Send = function() manualSends = manualSends + 1 end
     send.Render = function() end
     ns.Compose = function() return send, DaylightUI.Mail end
     local cursor
@@ -487,14 +488,22 @@ do
     assert(o.DraftQuantity(id)==12 and attachments[1].stackCount==12 and #outgoing==0)
     assert(not o.Prepare(id) and not m.Start({},nil,nil,ns.ReadOutgoingDraft()))
     assert(o.List()[1].remaining==12 and page.to:GetText()=="Baruisa Kal")
+    local function verifyManualClick(expected)
+        local recipient, first, second = page.to:GetText(), attachments[1], attachments[2]
+        send.Send()
+        assert(manualSends==expected and not m.Busy() and not o.DraftActive())
+        assert(page.to:GetText()==recipient and attachments[1]==first and attachments[2]==second)
+        ns.Fire("MAIL_SEND_SUCCESS");drain()
+        assert(o.List()[1].remaining==12)
+        attachments={};page.to:SetText("");page.subject:SetText("")
+        assert(o.Prepare(id))
+    end
     page.to:SetText("Baruisa Kal-Elsewhere")
-    send.Send();assert(not m.Busy())
-    page.to:SetText("Baruisa Kal")
+    verifyManualClick(1)
     attachments[2]=item(1234,3)
-    send.Send();assert(not m.Busy())
-    attachments[2]=nil
+    verifyManualClick(2)
     attachments[1]=item(2589,13)
-    send.Send();assert(not m.Busy())
+    verifyManualClick(3)
     attachments[1]=item(2589,10)
     send.Send();assert(m.Busy())
     page.to:SetText("Changed Kal")

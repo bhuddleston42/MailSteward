@@ -74,8 +74,10 @@ local function install()
             end
             if ns.Orders and ns.Orders.DraftActive and ns.Orders.DraftActive() then
                 local ok, message = ns.Orders.SendDraft()
-                if not ok and send.Say then send.Say(message, "WARN") end
-                return
+                if ok ~= nil then
+                    if not ok and send.Say then send.Say(message, "WARN") end
+                    return
+                end
             end
             return original(...)
         end

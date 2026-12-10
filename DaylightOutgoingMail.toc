@@ -2,7 +2,7 @@
 ## Title: Mail Steward
 ## Notes: Request items from your bank alt, fill orders, and review bank mail and upgrades for alts.
 ## Author: Baraius
-## Version: 1.6.1
+## Version: 1.6.2
 ## X-Curse-Project-ID: 1836108
 ## OptionalDeps: DaylightUI, ForeverForge, ForeverForge_UI, BagSteward, AltSteward, ItemTree, Auctionator, TradeSkillMaster, DisenchantValue, Disenchantry
 ## SavedVariables: DaylightOutgoingMailDB

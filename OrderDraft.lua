@@ -158,12 +158,16 @@ function Orders.ValidateDraft(draft)
 end
 
 function Orders.SendDraft()
-    local draft, why = ns.ReadOutgoingDraft()
-    if not draft then return false, why end
-    if not active or Mailer.Busy() or Mailer.WaitingForConfirmation() then return false, "Wait for the current mail." end
-    draft.order = {token=active, count=amount(draft.stacks, active.itemID)}
-    if not Orders.ValidateDraft(draft) then
-        return false, "Check the order recipient and quantity, or clear the attachments to cancel."
+    if not active then return nil end
+    if active.filling or Mailer.Busy() or Mailer.WaitingForConfirmation() then return false, "Wait for the current mail." end
+    local draft = ns.ReadOutgoingDraft()
+    if draft then draft.order = {token=active, count=amount(draft.stacks, active.itemID)} end
+    if not draft or not Orders.ValidateDraft(draft) then
+        -- This click belongs to the composer. Leave its fields and attachments
+        -- exactly as reviewed and keep this manual letter out of order receipts.
+        active = nil
+        C_Timer.After(0, Orders.Changed)
+        return nil
     end
     local ok = Mailer.Start({}, nil, ns.Config.Values(), draft)
     return ok, Mailer.Status()

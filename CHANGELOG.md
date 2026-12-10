@@ -1,3 +1,7 @@
+## 1.6.2
+
+- Fixed the mailbox Send button getting stuck on an order warning. If you edit a staged letter so it no longer matches the order, Send mails it as written. The original request stays open.
+
 ## 1.6.1
 
 - Order items from your bank alt, request missing crafting reagents, and review drafts before sending. If you request 12 Linen Cloth and your bank alt carries 4, the bank view shows 8 to withdraw. Confirmed partial shipments reduce the remaining quantity.

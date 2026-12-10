@@ -279,5 +279,9 @@ do
     check(reviewed and reviewed.to=="Baruisa Kal" and reviewed.order.count==12 and #calls==before,
         "native Send submits only the reviewed order via Mailer")
     check(bankWrites==1 and bank=="Example Bank","order recipient never changes bank settings")
+    SendMailNameEditBox:UserText("Manual Kal")
+    SendMailMailButton:GetScript("OnClick")(SendMailMailButton,"LeftButton")
+    check(#calls==before+1 and calls[#calls][1]=="Manual Kal" and not ns.Orders.DraftActive(),
+        "editing a staged letter sends it once through the original mail button")
 end
 print('PASS: '..checks..' optional host and native mail lifecycle checks'..(NATIVE and ' using actual Forever source' or ' (portable fixture)'))
