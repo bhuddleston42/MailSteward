@@ -2,7 +2,7 @@ local _, ns = ...
 local Orders, Util = {}, ns.Util
 ns.Orders = Orders
 
--- Orders are local account records. Only the request form writes a new one.
+-- Orders are local account records placed by a requester through an explicit UI action.
 local function records()
     return Util.Store(DaylightOutgoingMailDB, "orders")
 end
@@ -161,4 +161,133 @@ function Orders.Confirm(id, recipient, itemID, count)
         end
     end
     return 0
+end
+
+-- A narrow interface for crafting planners. Return copies; the mailer retains
+-- ownership of reservations, draft preparation, and confirmed delivery counts.
+local api = {}
+MailStewardOrderAPI = api
+api.OpenOrders = Orders.List
+
+function api.MaterialStatus()
+    local guid, name, realm, faction = identity()
+    local result = {reserved={}, outstanding={}, requesterGUID=guid}
+    if not guid then return result end
+    result.bankName = ns.Config.BankAlt()
+    if result.bankName then
+        if Util.NameKey(result.bankName) == Util.NameKey(name) then
+            result.bankGUID = guid
+        else
+            result.bankGUID = peer(result.bankName, realm, faction)
+        end
+    end
+    for _, order in ipairs(records()) do
+        if order.realm == realm and order.faction == faction then
+            local stock = result.reserved[order.bankGUID] or {}
+            result.reserved[order.bankGUID] = stock
+            stock[order.itemID] = (stock[order.itemID] or 0) + order.remaining
+            if order.requesterGUID == guid then
+                local pending = result.outstanding
+                pending[order.itemID] = (pending[order.itemID] or 0) + order.remaining
+            end
+        end
+    end
+    return result
+end
+
+function api.PlaceMaterialOrders(lines, expectedRequester)
+    local guid, name, realm, faction = identity()
+    if not guid or guid ~= expectedRequester then return false, "Review the order on the requesting character." end
+    if type(lines) ~= "table" or #lines == 0 then return false, "No new materials to request." end
+    local status = api.MaterialStatus()
+    local prepared = {}
+    for _, line in ipairs(lines) do
+        if type(line) ~= "table" or not positive(line.itemID) or not positive(line.quantity)
+            or type(line.recipient) ~= "string" or (line.kind ~= "shopping" and line.kind ~= "stock") then
+            return false, "Choose an item, quantity and supplier."
+        end
+        local supplier, supplierName = peer(line.recipient, realm, faction)
+        if not supplier or supplier == guid or supplier ~= line.guid
+            or (line.kind == "shopping" and supplier ~= status.bankGUID) then
+            return false, "The supplier changed. Review your material orders again."
+        end
+        if (status.outstanding[line.itemID] or 0) ~= line.expected then
+            return false, "An open order changed. Review your material orders again."
+        end
+        local itemName = Util.Call(C_Item and C_Item.GetItemInfo or GetItemInfo, line.itemID)
+        if not itemName then
+            Util.Call(C_Item and C_Item.RequestLoadItemDataByID, line.itemID)
+            return false, "Waiting for item details. Review again when they load."
+        end
+        prepared[#prepared+1] = {itemID=line.itemID, name=itemName, quantity=line.quantity,
+            remaining=line.quantity, kind=line.kind, requesterGUID=guid, requester=name,
+            bankGUID=supplier, bank=supplierName, realm=realm, faction=faction, created=Util.Now()}
+    end
+    local orders, id = records(), DaylightOutgoingMailDB.lastOrderID or 0
+    for _, order in ipairs(prepared) do
+        id = id + 1
+        order.id = id
+        orders[#orders+1] = order
+    end
+    DaylightOutgoingMailDB.lastOrderID = id
+    Orders.Changed()
+    return true, ("Placed %d material order%s."):format(#prepared, #prepared == 1 and "" or "s")
+end
+
+function Orders.ShoppingNeeds()
+    local stock, known, guid = {}, false, identity()
+    if AltSteward and AltSteward.db and AltSteward.Characters and AltSteward.Inventory then
+        for _, character in ipairs(AltSteward.Characters()) do
+            if character.guid == guid then
+                local bank = AltSteward.Inventory(character, "bank")
+                if bank and bank.at and type(bank.items) == "table" then
+                    known = true
+                    for _, slot in ipairs(bank.items) do
+                        if slot.id and slot.count then stock[slot.id] = (stock[slot.id] or 0) + slot.count end
+                    end
+                end
+                break
+            end
+        end
+    end
+    local lines, byID = {}, {}
+    for _, row in ipairs(Orders.List()) do
+        if row.fulfiller then
+            local available = stock[row.itemID] or 0
+            local take = math.min(available, row.withdraw)
+            stock[row.itemID] = available - take
+            local missing = row.withdraw - take
+            if row.kind == "shopping" and missing > 0 then
+                local line = byID[row.itemID]
+                if not line then
+                    line = {itemID=row.itemID, name=row.name, quantity=0}
+                    lines[#lines+1], byID[row.itemID] = line, line
+                end
+                line.quantity = line.quantity + missing
+            end
+        end
+    end
+    return lines, known
+end
+
+function api.ExportShoppingList(listName, rows)
+    local auction = Auctionator and Auctionator.API and Auctionator.API.v1
+    if not auction or not auction.CreateShoppingList or not auction.ConvertToSearchString then
+        return false, "Enable Auctionator to save a shopping list."
+    end
+    if type(rows) ~= "table" or #rows == 0 then return false, "Nothing to add to a shopping list." end
+    local terms = {}
+    for _, row in ipairs(rows) do
+        local itemName = Util.Call(C_Item and C_Item.GetItemInfo or GetItemInfo, row.itemID)
+        if not itemName or not positive(row.quantity) then
+            Util.Call(C_Item and C_Item.RequestLoadItemDataByID, row.itemID)
+            return false, "Waiting for item details. Try again in a moment."
+        end
+        local term = Util.Call(auction.ConvertToSearchString, "Mail Steward",
+            {searchString=itemName, isExact=true, quantity=row.quantity})
+        if not term then return false, "Auctionator could not prepare a search for "..itemName.."." end
+        terms[#terms+1] = term
+    end
+    local ok = pcall(auction.CreateShoppingList, "Mail Steward", listName, terms)
+    return ok, ok and ("Saved Auctionator list: "..listName) or "Auctionator could not save the shopping list."
 end

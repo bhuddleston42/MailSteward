@@ -147,4 +147,26 @@ ns.Orders.Show(true)
 assert(f.rows[1].action.text.value=="Fill Baruisa Kal's order" and not prepared)
 f.rows[1].action:click()
 assert(prepared==92 and not f:IsShown())
+rows[1].kind="shopping"
+local shopping={{itemID=2589,name="Linen Cloth",quantity=8}}
+ns.Orders.ShoppingNeeds=function()return shopping,false end
+Auctionator={}
+ns.PlayerName=function()return "Buyer" end
+local exported
+MailStewardOrderAPI={ExportShoppingList=function(name,lines)
+    assert(name=="Mail Steward - Buyer" and lines==shopping)
+    exported=true
+    return true,"Saved Auctionator list."
+end}
+ns.Orders.Show()
+f.shopping:click()
+assert(f.heading.value=="Shopping orders" and f.summary.value:find("Bank stock unknown",1,true))
+assert(f.rows[1].title.value=="Linen Cloth ×8" and not f.rows[1].action:IsShown() and not exported)
+f.export:click()
+assert(exported and f.message.value=="Saved Auctionator list.")
+shopping={}
+events.BAG_UPDATE_DELAYED()
+assert(f.summary.value=="No purchases needed" and not f.export:IsShown())
+f.shopping:click()
+assert(f.heading.value=="Mail orders" and f.rows[1].info.value:find("Shopping",1,true))
 print("Order UI passed native and Daylight recipe, request review, cancellation, withdrawal and Fill controls.")

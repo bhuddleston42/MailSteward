@@ -1,3 +1,7 @@
+## 1.7.0
+
+- Profession Steward can request crafting materials from alts and send shopping requests to the bank alt. Review these requests in Orders.
+
 ## 1.6.3
 
 - Reopen Mail Steward when switching to Send Mail, including the first time Daylight creates the compose tab.

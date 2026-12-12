@@ -2,6 +2,7 @@ local _, ns = ...
 local Orders, UI, call = ns.Orders, ns.UI, ns.Util.Call
 local panel, mode, recipe, page, confirmID
 local refresh
+local auctionLink
 local PAGE = 5
 
 local function nameOf(id)
@@ -128,16 +129,21 @@ end
 
 refresh = function()
     if not panel or not panel:IsShown() then return end
-    local rows = {}
+    local rows, shopping, bankKnown, hasShopping = {}, mode == "shopping", false, false
     for _, row in ipairs(Orders.List()) do
+        if row.fulfiller and row.kind == "shopping" then hasShopping = true end
         if row.fulfiller or (mode == "manage" and row.mine) then rows[#rows+1] = row end
     end
+    if shopping then rows, bankKnown = Orders.ShoppingNeeds() end
     local bank = ns.Config.BankAlt()
     panel.bank = bank
     local entry = mode == "manage" and not ns.Config.IsBankAltHere()
     panel.entry:SetShown(entry)
     panel.request.text:SetText(bank and ("Request from " .. bank) or "Choose bank alt")
-    panel.heading:SetText(mode == "bank" and "Bank withdrawals" or mode == "mail" and "Fill orders" or "Mail orders")
+    panel.heading:SetText(shopping and "Shopping orders" or mode == "bank" and "Bank withdrawals" or mode == "mail" and "Fill orders" or "Mail orders")
+    panel.shopping:SetShown(hasShopping or shopping)
+    panel.shopping.text:SetText(shopping and "All orders" or "AH shopping list")
+    panel.export:SetShown(shopping and #rows > 0 and Auctionator ~= nil)
     panel.list:ClearAllPoints()
     panel.list:SetPoint("TOPLEFT", 16, entry and -175 or -84)
     local pages = math.max(1, math.ceil(#rows/PAGE))
@@ -148,7 +154,8 @@ refresh = function()
     panel.previous:SetShown(pages > 1)
     panel.next:SetShown(pages > 1)
     panel.position:SetShown(pages > 1)
-    panel.summary:SetText(#rows == 0 and "No open orders" or
+    panel.summary:SetText(shopping and (#rows == 0 and "No purchases needed"
+        or bankKnown and "To buy after bags and last recorded bank stock" or "Up to these quantities · Bank stock unknown") or #rows == 0 and "No open orders" or
         mode == "mail" and "Review the attachments, then click Send in the mail window."
         or ("Open orders (%d)"):format(#rows))
     local shown = math.min(PAGE, #rows - (page-1)*PAGE)
@@ -159,15 +166,17 @@ refresh = function()
         line.action.order = row
         if row then
             line.icon:SetTexture(call(C_Item and C_Item.GetItemIconByID, row.itemID) or 134400)
-            line.title:SetText((row.name or nameOf(row.itemID)) .. " ×" .. row.remaining)
+            line.title:SetText((row.name or nameOf(row.itemID)) .. " ×" .. (shopping and row.quantity or row.remaining))
             local action
-            if row.mine then
-                line.info:SetText(("From %s · %d of %d remaining"):format(row.bank, row.remaining, row.quantity))
+            if shopping then
+                line.info:SetText("Requested for delivery by mail")
+            elseif row.mine then
+                line.info:SetText(("%s%s · %d of %d remaining"):format(row.kind == "shopping" and "Shop via " or "From ", row.bank, row.remaining, row.quantity))
                 action = confirmID == row.id and "Confirm cancellation" or "Cancel request"
             else
                 local progress = row.staged > 0 and ("%d attached · %d in bags"):format(row.staged, row.carried)
                     or ("%d in bags · Withdraw %d"):format(row.carried, row.withdraw)
-                line.info:SetText(row.requester .. " · " .. progress)
+                line.info:SetText(row.requester .. (row.kind == "shopping" and " · Shopping · " or " · ") .. progress)
                 if mode == "mail" then action = "Fill " .. row.requester .. "'s order" end
             end
             line.action:SetShown(action ~= nil)
@@ -238,6 +247,16 @@ local function build()
     f:SetBackdropBorderColor(.31,.36,.42,1)
     f.heading = label(f, "title", 16, 12, 522)
     UI.Close(f, function() f:Hide() end):SetPoint("TOPRIGHT",-8,-8)
+    f.shopping = button(f, "AH shopping list", 137, function()
+        if mode == "shopping" then Orders.Show(false) else Orders.ShowShopping() end
+    end)
+    f.shopping:SetPoint("TOPRIGHT",-36,-9)
+    f.export = button(f, "Save to Auctionator", 143, function()
+        local rows = Orders.ShoppingNeeds()
+        local ok, message = MailStewardOrderAPI.ExportShoppingList("Mail Steward - "..ns.PlayerName(), rows)
+        f.message:SetText(message)
+    end)
+    f.export:SetPoint("TOPRIGHT",f.shopping,"TOPLEFT",-5,0)
     tinsert(UISpecialFrames, f:GetName())
     local entry = CreateFrame("Frame", nil, f)
     f.entry = entry
@@ -337,6 +356,7 @@ local function open(kind, selected, crafts)
 end
 
 function Orders.Show(mailbox) open(mailbox and "mail" or "manage") end
+function Orders.ShowShopping() open("shopping") end
 
 local function profession(parent, daylight)
     if not parent then return end
@@ -389,6 +409,23 @@ ns.On("BANKFRAME_OPENED",function()
     end
 end)
 ns.On("BANKFRAME_CLOSED",function() if mode == "bank" then panel:Hide() end end)
+ns.On("AUCTION_HOUSE_SHOW",function()
+    for _, row in ipairs(Orders.List()) do
+        if row.fulfiller and row.kind == "shopping" then
+            if not auctionLink then
+                auctionLink = button(UIParent, "Shopping orders", 145, Orders.ShowShopping)
+                auctionLink:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -25, -85)
+                auctionLink:SetFrameStrata("DIALOG")
+            end
+            auctionLink:Show()
+            return
+        end
+    end
+end)
+ns.On("AUCTION_HOUSE_CLOSED",function()
+    if auctionLink then auctionLink:Hide() end
+    if mode == "shopping" then panel:Hide() end
+end)
 ns.On("MAIL_CLOSED",function() if mode == "mail" then panel:Hide() end end)
 ns.On("STEWARD_ORDERS_CHANGED",refresh)
 ns.On("BAG_UPDATE_DELAYED",function()
