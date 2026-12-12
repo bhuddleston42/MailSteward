@@ -1,3 +1,7 @@
+## 1.6.3
+
+- Reopen Mail Steward when switching to Send Mail, including the first time Daylight creates the compose tab.
+
 ## 1.6.2
 
 - Fixed the mailbox Send button getting stuck on an order warning. If you edit a staged letter so it no longer matches the order, Send mails it as written. The original request stays open.

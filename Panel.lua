@@ -425,6 +425,7 @@ local function build(anchor)
 end
 
 local launcherPage, launcher
+local launchers = {}
 local watched, queued = {}, false
 local layout
 local function queueLayout()
@@ -496,28 +497,44 @@ end
 
 local function install()
     local pane, anchor = sendPage()
-    if not pane or not anchor or launcherPage == pane then return end
-    launcherPage = pane
-    launcher = button(pane.frame or pane,"Mail Steward",124,25,function()
-        if frame and frame:IsVisible() then frame:Hide() else show() end
-    end)
+    if not pane or not anchor then return end
     local function opened()
-        if pane~=launcherPage then return end
+        if pane==launcherPage or pane~=sendPage() or not pane:IsVisible() then return end
+        if launcher then launcher:Hide() end
+        if frame then frame:Hide() end
+        launcherPage, launcher = pane, launchers[pane]
+        launcher:Show()
         if ns.Features.On("autoOpen") then show() else layout(anchor) end
         -- Let Posty's own OnShow finish laying out its recipients first.
         if anchor==_G.MailFrame then queueLayout() end
     end
-    pane:HookScript("OnShow",opened)
-    pane:HookScript("OnHide",function()
-        if frame then frame:Hide() end
-        if mailer.Busy() then mailer.RequestStop("the Send Mail tab closed") end
-    end)
+    if not launchers[pane] then
+        launchers[pane] = button(pane.frame or pane,"Mail Steward",124,25,function()
+            if frame and frame:IsVisible() then frame:Hide() else show() end
+        end)
+        launchers[pane]:Hide()
+        pane:HookScript("OnShow",opened)
+        pane:HookScript("OnHide",function()
+            if launcherPage~=pane then return end
+            launcherPage=nil
+            if frame then frame:Hide() end
+            if mailer.Busy() then mailer.RequestStop("the Send Mail tab closed") end
+        end)
+    end
     if pane:IsVisible() then opened() end
 end
 
+-- Daylight builds its composer on the first Send tab click. Both mail UIs
+-- report compose visibility here; resolve the host after their tab switch.
+if type(SetSendMailShowing)=="function" then
+    hooksecurefunc("SetSendMailShowing",function(shown)
+        if shown then C_Timer.After(0,install) end
+    end)
+end
 ns.On("PLAYER_ENTERING_WORLD",install)
 ns.On("MAIL_SHOW",function() C_Timer.After(0,install) end)
 ns.On("MAIL_CLOSED",function()
+    launcherPage=nil
     choices, excluded, preview, page, note = {}, {}, {}, 1, nil
     task, allRows = nil, nil
     if frame then frame:Hide() end

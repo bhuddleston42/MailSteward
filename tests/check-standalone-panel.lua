@@ -95,6 +95,11 @@ local ns = {
     SettingsUI={Show=noop},
 }
 local sender={On=noop,Util={Signal=function() return {} end,NameKey=function(s)return s and s:lower() end}}
+SetSendMailShowing=noop
+function hooksecurefunc(key,hook)
+    local original=_G[key]
+    _G[key]=function(...) original(...);hook(...) end
+end
 assert(loadfile(arg[1].."/Engine/Mailer.lua"))("DaylightOutgoingMail",sender)
 ns.Mailer.UpgradeDraftChoice=sender.Mailer.UpgradeDraftChoice
 ns.Mailer.UpgradeIdentity=sender.Mailer.UpgradeIdentity
@@ -105,11 +110,50 @@ local function click(w) assert(w:IsVisible() and w.enabled); w.scripts.OnClick(w
 local function checked(w) return w.check.value:find("[X]", 1, true) ~= nil end
 local function resetVisit()
     events.MAIL_CLOSED()
+    events.MAIL_SHOW()
     SlashCmdList.DAYLIGHTOUTGOINGMAIL()
 end
+-- The native composer exists during mailbox startup. Daylight only creates
+-- its own Send page after the player leaves Inbox for the first time.
+local nativePane=widget(anchor)
+nativePane:Hide()
+DaylightUI.Mail.Send.page=nativePane
 events.PLAYER_ENTERING_WORLD()
-local f = assert(DaylightOutgoingMailPanel)
+events.MAIL_SHOW()
+DaylightUI.Mail.Send.page=pane
+SetSendMailShowing(true)
+local f = assert(DaylightOutgoingMailPanel,"first click on a newly built Send page must open the panel")
 assert(f.parent == anchor and f:IsVisible() and f.point == "TOPRIGHT")
+f:Hide()
+SetSendMailShowing(true)
+assert(not f:IsVisible(),"another compose notification must respect manual dismissal")
+pane:Hide();pane:Show()
+assert(f:IsVisible(),"re-entering Send must reopen the panel")
+local alwaysOn=ns.Features.On
+ns.Features.On=function() return false end
+pane:Hide();pane:Show()
+assert(not f:IsVisible(),"auto-open disabled")
+local function launcherFor(parent)
+    local found
+    for _,w in ipairs(widgets) do
+        if w.parent==parent and w.text and w.text.value=="Mail Steward" then
+            assert(not found,"duplicate launcher")
+            found=w
+        end
+    end
+    return assert(found)
+end
+click(launcherFor(pane))
+assert(f:IsVisible(),"launcher opens the panel with auto-open disabled")
+ns.Features.On=alwaysOn
+DaylightUI.Mail.Send.page=nativePane
+nativePane:Show()
+pane:Hide()
+assert(f:IsVisible(),"old Send page hiding must not hide the new host's panel")
+nativePane:Hide()
+DaylightUI.Mail.Send.page=pane
+pane:Show()
+assert(f:IsVisible() and launcherFor(pane):IsVisible(),"return to the original host")
 assert(f.rows[1].row.to=="Anne" and not checked(f.rows[1]))
 assert(f.rows[2].row.to=="Zed" and checked(f.rows[2]) and checked(f.rows[3]))
 assert(f.rows[1].route.value=="Keep on this character" and f.rows[1].keep.value=="ItemTree")
