@@ -1,3 +1,7 @@
+## 1.7.2
+
+- Hide the native Request reagents shortcut while Profession Steward is open. It returns when you switch back to the original crafting window.
+
 ## 1.7.1
 
 - With Bag Steward 0.6.0, Alt deliveries includes recipes a named alt can learn now. Mail Steward checks the recipient before sending and records confirmed deliveries so another copy is not offered to the same learner.

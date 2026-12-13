@@ -389,9 +389,15 @@ local function attach()
     local native = ProfessionsFrame and ProfessionsFrame.CraftingPage
     if custom and not shortcuts[custom] then shortcuts[custom] = profession(custom,true) end
     if native and not shortcuts[native] then shortcuts[native] = profession(native,false) end
+    local show = ns.Config.BankAlt() ~= nil and not ns.Config.IsBankAltHere()
+        and not (ProfessionStewardPage and ProfessionStewardPage:IsVisible())
     for _, shortcut in pairs(shortcuts) do
-        shortcut:SetShown(ns.Config.BankAlt() ~= nil and not ns.Config.IsBankAltHere())
+        shortcut:SetShown(show)
     end
+end
+
+if EventRegistry and EventRegistry.RegisterCallback then
+    EventRegistry:RegisterCallback("ProfessionSteward.VisibilityChanged",attach,Orders)
 end
 
 ns.On("PLAYER_ENTERING_WORLD",function()

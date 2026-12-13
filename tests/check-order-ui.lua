@@ -83,9 +83,20 @@ local native=node(UIParent)
 native.SchematicForm={GetRecipeInfo=function()return {recipeID=77}end}
 native.CreateMultipleInputBox={GetNumber=function()return 4 end}
 ProfessionsFrame={CraftingPage=native}
+local refreshShortcut
+EventRegistry={RegisterCallback=function(_,event,fn)
+    if event=="ProfessionSteward.VisibilityChanged" then refreshShortcut=fn end
+end}
 assert(loadfile(arg[1].."/OrderUI.lua"))("DaylightOutgoingMail",ns)
 events.PLAYER_ENTERING_WORLD()
 events.TRADE_SKILL_SHOW()
+ProfessionStewardPage=node(UIParent)
+refreshShortcut()
+assert(not controls[native]:IsVisible(),"Native reagent shortcut leaked into Steward")
+events.TRADE_SKILL_SHOW()
+assert(not controls[native]:IsVisible(),"Refreshing professions revealed the covered shortcut")
+ProfessionStewardPage:Hide()
+refreshShortcut()
 controls[native]:click()
 local f=MailStewardOrders
 assert(#placed==0 and f.request.text.value=="Request from Barbank Kal")
