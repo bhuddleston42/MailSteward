@@ -1,3 +1,7 @@
+## 1.7.1
+
+- With Bag Steward 0.6.0, Alt deliveries includes recipes a named alt can learn now. Mail Steward checks the recipient before sending and records confirmed deliveries so another copy is not offered to the same learner.
+
 ## 1.7.0
 
 - Profession Steward can request crafting materials from alts and send shopping requests to the bank alt. Review these requests in Orders.

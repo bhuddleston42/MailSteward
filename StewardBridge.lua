@@ -3,10 +3,11 @@ local ready=false
 local watchedSteward,watchedRoster
 local function steward() return BagSteward and BagSteward.initialized and BagSteward end
 local function upgradeOf(row)
-    return row and (row.altEquipmentUpgrade or row.altBagUpgrade)
+    return row and (row.altEquipmentUpgrade or row.altBagUpgrade or row.altRecipe)
 end
 local function upgradeProviders(bs,upgrade)
     if not bs or not AltSteward or type(upgrade)~="table" then return end
+    if upgrade.kind=="recipe" then return bs.CanMailAltRecipe,bs.RecordRecipeDelivery end
     if upgrade.kind=="equipment" then
         return bs.CanMailAltEquipment,AltSteward.RecordEquipmentUpgradeDelivery
     end
@@ -74,7 +75,7 @@ function ns.StewardMailDecision(item,own,settings)
             item.stacks==1 and item.count==1 and item.bound~=true and
             type(validate)=="function" and type(record)=="function" then
             return {action="mail",route="altUpgrade",to=upgrade.name,
-                what=upgrade.kind=="equipment" and "Equipment upgrade" or "Bag upgrade",
+                what=upgrade.kind=="recipe" and "Learn recipe" or upgrade.kind=="equipment" and "Equipment upgrade" or "Bag upgrade",
                 reason=row.reason,altUpgrade=upgrade,altBagUpgrade=row.altBagUpgrade,
                 postage=settings.postage or 30,vendor=own.vendor}
         end

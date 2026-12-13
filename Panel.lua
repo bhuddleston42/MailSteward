@@ -5,8 +5,8 @@ local excluded, PAGE = {}, 6
 local render, refresh
 local task, allRows, counts, choosing, reviewTask
 local taskOrder = {"orders", "bank", "upgrades", "other", "all"}
-local taskNames = {bank="Bank mail", upgrades="Alt upgrades", other="Other recipients", all="All outgoing mail"}
-local taskLabels = {orders="Fill orders", bank="Mail items to your bank alt", upgrades="Mail upgrades to your alts",
+local taskNames = {bank="Bank mail", upgrades="Alt deliveries", other="Other recipients", all="All outgoing mail"}
+local taskLabels = {orders="Fill orders", bank="Mail items to your bank alt", upgrades="Mail upgrades and recipes to your alts",
     other="Mail to other recipients", all="Review all outgoing mail"}
 local reasons = {ah="Auction", de="Disenchant", bank="Bank", vendor="Vendor", friend="Profession route",
     ["return"]="Return to sender", noprice="No current AH price", payback="Payback"}
@@ -50,7 +50,7 @@ local function scan()
         for _, s in ipairs(item.slots) do
             local advice=ns.ItemTreeAdvice(item.itemID,item.link,{bag=s.bag,slot=s.slot,count=s.count,item=item})
             local u=r.altUpgrade or r.altBagUpgrade
-            local reason = (u and u.kind=="equipment" and (u.slotName or "Equipment").." upgrade")
+            local reason = (u and u.kind=="recipe" and "Learn recipe") or (u and u.kind=="equipment" and (u.slotName or "Equipment").." upgrade")
                 or (u and ("Bag upgrade (+"..(u.capacity-u.size)..")")) or r.what or reasons[r.route] or r.reason or "Mail"
             local stackKey=table.concat({s.bag,s.slot,item.itemID,item.link or "",s.count},"\031")
             local id = table.concat({s.bag, s.slot, item.itemID, item.link or "", s.count, to or "",

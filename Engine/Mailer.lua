@@ -134,7 +134,7 @@ end
 function Mailer.ReserveUpgradeSlots(claims, u)
     if type(u)~="table" or not u.guid or not u.slot then return false end
     local equipment=u.kind=="equipment"
-    local prefix=u.guid..(equipment and ":gear:" or ":bag:")
+    local prefix=u.guid..(equipment and ":gear:" or u.kind=="recipe" and ":recipe:" or ":bag:")
     local primary=prefix..u.slot
     local unique=equipment and u.uniqueKey and prefix.."unique:"..u.uniqueKey
     if claims[primary] or unique and claims[unique] or equipment and (u.blocksOffHand and claims[prefix..17]
@@ -211,7 +211,7 @@ function Mailer.Plan(items, bankAlt, draft)
                 end
                 currentMail.stacks[#currentMail.stacks + 1] = { bag = s.bag, slot = s.slot, count = s.count,
                     itemID = item.itemID, link = item.link, item = item, altUpgrade = upgrade,
-                    altBagUpgrade = upgrade and upgrade.kind~="equipment" and upgrade or nil }
+                    altBagUpgrade = upgrade and upgrade.kind~="equipment" and upgrade.kind~="recipe" and upgrade or nil }
             end
         end
     end
@@ -734,7 +734,8 @@ local function credit(mail)
         for _,stack in ipairs(mail.attached) do
             local u=stack.altUpgrade
             local delivered=AltSteward.RecordBagUpgradeDelivery
-            if u and u.kind=="equipment" then delivered=AltSteward.RecordEquipmentUpgradeDelivery end
+            if u and u.kind=="equipment" then delivered=AltSteward.RecordEquipmentUpgradeDelivery
+            elseif u and u.kind=="recipe" then delivered=BagSteward and BagSteward.RecordRecipeDelivery end
             if delivered and u and recipientKey(u.name)==recipientKey(mail.to) then
                 local ok,err=pcall(delivered,u)
                 if not ok then ns.Log.Add("mailer","Alt Steward delivery record: %s",tostring(err)) end
