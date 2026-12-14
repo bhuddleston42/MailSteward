@@ -160,10 +160,27 @@ local shared=ns.Bags.Evaluate()
 assert(#shared.mail==0 and #shared.keep==13,"shared V must defeat native auction/common mail")
 sharedMode="AH";shared=ns.Bags.Evaluate()
 assert(#shared.mail==13 and shared.mail[1].result.route=="ah" and shared.mail[1].result.shared)
+do
+    local function offer(net, gain, stacks, postage)
+        local settings=ns.Valuation.Settings({minGain=100,minGainPct=.25,postage=postage})
+        settings.postage=postage
+        local item={stacks=stacks,sharedRows={}}
+        for i=1,stacks do item.sharedRows[i]={verdict="AH",vendor=net-gain,auctionNet=net,auctionGain=gain} end
+        return ns.StewardMailDecision(item,{},settings)
+    end
+    assert(offer(600,300,1,30).gain==300,"older Bag Steward already counted postage")
+    BagSteward.Liquidate=function() end
+    local result=offer(600,300,2,30)
+    assert(result.action=="mail" and result.gain==540 and result.ahNet==1140,"charge each mailed stack once")
+    assert(offer(600,300,2,0).gain==600,"banker appraisal has no postage")
+    assert(offer(650,150,1,30).action=="keep","postage can put a mail below the minimum")
+    BagSteward.Liquidate=nil
+end
 sharedMode="Bank";shared=ns.Bags.Evaluate()
 assert(#shared.mail==13 and shared.mail[1].result.route=="bank")
 sharedMode="Keep";shared=ns.Bags.Evaluate()
-local first=shared.mail[1]
+assert(#shared.mail==0 and #shared.keep==13, 'Keep stacks must stay outside the outgoing evaluation')
+local first=shared.keep[1]
 assert(ns.ItemTreeAdvice(first.itemID,first.link,{bag=0,slot=1,count=1,item=first})=="Bag Steward: Keep")
 print("Outgoing engine: load, first login migration, detached legacy data, scan, routes, keep/locks, sender, slot replacement and live protection passed.")
 
@@ -411,6 +428,40 @@ do
     assert(not m.ReserveUpgradeSlots(claims,{guid="Player-R",slot=12,kind="equipment",uniqueKey="category:Q"}))
     assert(m.ReserveUpgradeSlots(claims,{guid="Player-S",slot=12,kind="equipment",uniqueKey="category:Q"}))
     print("Equipment routing passed named mail, frozen comparison, conditional delivery, hand and paired-slot conflicts.")
+    prepare(0,"Recipient Kal")
+    local receipts={}
+    inv={item(733001,7)}
+    local stack={id=733001,link=inv[1].hyperlink,count=7,bag=0,slot=1,guid="Material"}
+    local recipient={kind="material",guid="Player-R",name="Recipient Kal",slot=stack.id,
+        itemID=stack.id,count=7,have=3}
+    rows["0:1"]={item=stack,verdict="Send to alt",altMaterial=recipient}
+    local stillNeeded=true
+    BagSteward.CanMailAltMaterial=function(s,u)
+        return stillNeeded and s.count==7 and u.name==recipient.name and u.count==7
+    end
+    BagSteward.RecordMaterialDelivery=function(u) receipts[#receipts+1]=u end
+    local function materials()
+        local scan=ns.Bags.Evaluate()
+        assert(#scan.mail==1 and scan.mail[1].result.what=="Materials")
+        return scan.mail
+    end
+    assert(m.Start(materials(),nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+    stillNeeded=false
+    drain()
+    assert(#outgoing==0 and #receipts==0,"changed shortfall blocks staged material mail")
+    stillNeeded=true
+    prepare(0,"Recipient Kal");inv={item(733001,7)}
+    assert(m.Start(materials(),nil,ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+    drain()
+    assert(#outgoing==1 and #receipts==0,"materials credited only after successful send")
+    complete()
+    assert(#receipts==1 and receipts[1].count==7 and receipts[1].itemID==733001)
+    ns.Fire("MAIL_SEND_SUCCESS");assert(#receipts==1)
+    prepare(0,"Recipient Kal");inv={item(733001,7)}
+    rows["0:1"]={item=stack,verdict="Bank",letter="B",split=true,bankUnits=2,extra=5}
+    local scan=ns.Bags.Evaluate()
+    assert(#scan.mail==0 and ns.SharedItemAdvice(stack.id,stack.link,{bag=0,slot=1,count=7}))
+    print("Direct material mail passed exact quantities, stale demand, success-only delivery and split-stack protection.")
 end
 
 -- Exercise real account records, draft reader, Send guard, sender and receipts.

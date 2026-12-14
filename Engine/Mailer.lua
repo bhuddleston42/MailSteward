@@ -122,7 +122,7 @@ function Mailer.UpgradeIdentity(u)
     if not u then return "" end
     local parts={}
     for _,key in ipairs({"kind","guid","name","slot","at","size","capacity","itemID","itemLink",
-        "previousLink","gain","signature","blocksOffHand","blocksMainHand","uniqueKey"}) do
+        "previousLink","gain","signature","count","have","blocksOffHand","blocksMainHand","uniqueKey"}) do
         local str=tostring(u[key] or "")
         parts[#parts+1]=#str..":"..str
     end
@@ -134,7 +134,7 @@ end
 function Mailer.ReserveUpgradeSlots(claims, u)
     if type(u)~="table" or not u.guid or not u.slot then return false end
     local equipment=u.kind=="equipment"
-    local prefix=u.guid..(equipment and ":gear:" or u.kind=="recipe" and ":recipe:" or ":bag:")
+    local prefix=u.guid..(equipment and ":gear:" or u.kind=="recipe" and ":recipe:" or u.kind=="material" and ":material:" or ":bag:")
     local primary=prefix..u.slot
     local unique=equipment and u.uniqueKey and prefix.."unique:"..u.uniqueKey
     if claims[primary] or unique and claims[unique] or equipment and (u.blocksOffHand and claims[prefix..17]
@@ -211,7 +211,7 @@ function Mailer.Plan(items, bankAlt, draft)
                 end
                 currentMail.stacks[#currentMail.stacks + 1] = { bag = s.bag, slot = s.slot, count = s.count,
                     itemID = item.itemID, link = item.link, item = item, altUpgrade = upgrade,
-                    altBagUpgrade = upgrade and upgrade.kind~="equipment" and upgrade.kind~="recipe" and upgrade or nil }
+                    altBagUpgrade = upgrade and upgrade.kind~="equipment" and upgrade.kind~="recipe" and upgrade.kind~="material" and upgrade or nil }
             end
         end
     end
@@ -306,7 +306,8 @@ local function canMailStack(stack,recipient,staged,attached)
     if stack.altUpgrade or result.route=="altUpgrade" then
         local planned,live=stack.altUpgrade,result.altUpgrade or result.altBagUpgrade
         local validate=ns.ValidateAltBagUpgrade
-        if planned and planned.kind=="equipment" then validate=ns.ValidateAltEquipmentUpgrade end
+        if planned and planned.kind=="equipment" then validate=ns.ValidateAltEquipmentUpgrade
+        elseif planned and planned.kind=="material" then validate=ns.ValidateAltMaterial end
         if not planned or type(live)~="table" or result.route~="altUpgrade"
             or not recipientKey(recipient) or recipientKey(recipient)~=recipientKey(planned.name)
             or recipientKey(result.to)~=recipientKey(recipient) or not validate then
@@ -735,7 +736,8 @@ local function credit(mail)
             local u=stack.altUpgrade
             local delivered=AltSteward.RecordBagUpgradeDelivery
             if u and u.kind=="equipment" then delivered=AltSteward.RecordEquipmentUpgradeDelivery
-            elseif u and u.kind=="recipe" then delivered=BagSteward and BagSteward.RecordRecipeDelivery end
+            elseif u and u.kind=="recipe" then delivered=BagSteward and BagSteward.RecordRecipeDelivery
+            elseif u and u.kind=="material" then delivered=BagSteward and BagSteward.RecordMaterialDelivery end
             if delivered and u and recipientKey(u.name)==recipientKey(mail.to) then
                 local ok,err=pcall(delivered,u)
                 if not ok then ns.Log.Add("mailer","Alt Steward delivery record: %s",tostring(err)) end

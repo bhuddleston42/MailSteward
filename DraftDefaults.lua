@@ -22,9 +22,9 @@ local function watch(box)
     end)
 end
 
-local function put(box, value)
+local function put(box, value, replace)
     if not box or not value or value == "" then return end
-    if (box:GetText() or "") ~= "" and not ns.IsOutgoingDefault(box) then return end
+    if not replace and (box:GetText() or "") ~= "" and not ns.IsOutgoingDefault(box) then return end
     if ns.IsOutgoingDefault(box) and box:GetText()==value then return end
     watch(box)
     defaults[box] = value
@@ -45,22 +45,22 @@ function ns.SyncUpgradeDraft()
     if routed or (ns.UpgradeDraftTarget and ns.UpgradeDraftTarget()) then ns.FillOutgoingDefaults() end
 end
 
-function ns.FillOutgoingDefaults(page)
+local function fillDefaults(page, bankTask)
     local send,mail=compose()
     page = page or send and send.page
     if not page or ns.Mailer.Busy() or (send and send.state and send.state.reply)
         or (mail and mail.Window and mail.Window.replyTo) then return end
     local active,name
     if ns.UpgradeDraftTarget then active,name=ns.UpgradeDraftTarget() end
-    if active or routed==page.to then
+    if bankTask or active or routed==page.to then
         -- Never redirect a real letter, including a draft started on our default.
         if (send and send.state and send.state.sending)
             or (ns.Orders and ns.Orders.DraftActive and ns.Orders.DraftActive())
             or (ns.Mailer.PendingOrder and ns.Mailer.PendingOrder()) then return end
         local draft=ns.ReadOutgoingDraft()
         if not draft or #draft.stacks>0 or draft.body~=""
-            or (draft.subject~="" and not ns.IsOutgoingDefault(page.subject))
-            or (draft.fields.to~="" and not ns.IsOutgoingDefault(page.to)) then return end
+            or (draft.subject~="" and not ns.IsOutgoingDefault(page.subject) and not (bankTask and draft.fields.to==""))
+            or (not bankTask and draft.fields.to~="" and not ns.IsOutgoingDefault(page.to)) then return end
         routed=active and page.to or nil
         if ns.IsOutgoingDefault(page.to) and (not active or not name) then
             defaults[page.to]=nil
@@ -73,8 +73,18 @@ function ns.FillOutgoingDefaults(page)
     end
     name = ns.Config.Clean(name)
     local own = ns.PlayerName()
-    if name and (not own or name:lower() ~= own:lower()) then put(page.to, name) end
+    if name and (not own or name:lower() ~= own:lower()) then put(page.to, name, bankTask) end
     put(page.subject, ns.Mailer.SUBJECT or "Outgoing Mail")
+end
+
+function ns.FillOutgoingDefaults(page)
+    fillDefaults(page, false)
+end
+
+-- An explicit task choice supplies the destination even if the mailbox
+-- restored a previous recipient. Ordinary refreshes preserve manual edits.
+function ns.FillBankTaskRecipient()
+    fillDefaults(nil, true)
 end
 
 local queued

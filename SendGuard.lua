@@ -10,23 +10,23 @@ local function native()
     return mail and mail.Send, mail
 end
 local function text(box) return box and box.GetText and (box:GetText() or "") or "" end
-local function usefulDraft(send, mail)
-    local page = send and send.page
-    if not page then return true end -- unavailable integration stays with Daylight
-    if send.state and send.state.reply or mail.Window and mail.Window.replyTo then return true end
-    for index = 1, ATTACHMENTS_MAX_SEND or 12 do
-        if ns.Util.Call(GetSendMailItem, index) then return true end
-    end
-    if (ns.Util.Call(GetSendMailMoney) or 0) > 0 or (ns.Util.Call(GetSendMailCOD) or 0) > 0 then return true end
-    for _, key in ipairs({"gold", "silver", "copper"}) do
-        if (tonumber(text(page[key])) or 0) > 0 then return true end
-    end
+local function usefulDraft(send)
+    local page = send.page
+    if not page then return true end
     if text(page.body):find("%S") then return true end
-    for _, key in ipairs({"to", "subject"}) do
-        local box = page[key]
-        if text(box):find("%S") and not (ns.IsOutgoingDefault and ns.IsOutgoingDefault(box)) then return true end
+    for index = 1, ATTACHMENTS_MAX_SEND or 12 do
+        if ns.Util.Call(HasSendMailItem, index) or ns.Util.Call(GetSendMailItem, index) then return true end
     end
-    return false
+    -- Both composers set the outgoing money from their fields when Send is clicked.
+    -- A price requested on delivery is not money attached to this letter.
+    if send.kind == "native" then
+        return SendMailSendMoneyButton and SendMailSendMoneyButton:GetChecked()
+            and (ns.Util.Call(MoneyInputFrame_GetCopper, SendMailMoney) or 0) > 0
+    end
+    if send.state and send.state.cod then return false end
+    local amount = (tonumber(text(page.gold)) or 0) * 10000
+        + (tonumber(text(page.silver)) or 0) * 100 + (tonumber(text(page.copper)) or 0)
+    return amount >= 1
 end
 
 function ns.OutgoingMainSendBlock()
@@ -34,12 +34,13 @@ function ns.OutgoingMainSendBlock()
     if ns.Mailer.PendingOrder and ns.Mailer.PendingOrder() then
         return "Waiting...", "Waiting for the game to confirm the last order."
     end
-    local send, mail = native()
-    if send and (completed or ns.UpgradeDraftTarget and ns.UpgradeDraftTarget()) and not usefulDraft(send, mail) then
+    local send = native()
+    if send and not usefulDraft(send) then
         if ns.UpgradeDraftTarget and ns.UpgradeDraftTarget() then
             return "Use panel", "Use Mail Steward to send the selected upgrades."
         end
-        return "Already sent", "Sent by Mail Steward. Add items or write a new letter to send again."
+        if completed then return "Already sent", "Sent by Mail Steward. Add items or write a new letter to send again." end
+        return "Empty letter", "Write a message, attach an item, or add money to send."
     end
 end
 
@@ -127,8 +128,8 @@ end) end
 ns.Mailer.OnSent(function(count)
     if not count or count <= 0 then return end
     completed = true
-    local send, mail = native()
-    if send and not usefulDraft(send, mail) and send.Say then
+    local send = native()
+    if send and not usefulDraft(send) and send.Say then
         send.Say("Sent by Mail Steward. No second Send is needed.", "GOOD")
     end
     queuePaint()

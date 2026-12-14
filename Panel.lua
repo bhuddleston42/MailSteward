@@ -1,12 +1,12 @@
 local _, ns = ...
 local api, mailer = ns.UI or DaylightUI.API, ns.Mailer
-local frame, page, preview, choices, note = nil, 1, {}, {}, nil
+local frame, page, preview, note = nil, 1, {}, nil
 local excluded, PAGE = {}, 6
-local render, refresh
+local render, refresh, waitingForAdvice
 local task, allRows, counts, choosing, reviewTask
 local taskOrder = {"orders", "bank", "upgrades", "other", "all"}
 local taskNames = {bank="Bank mail", upgrades="Alt deliveries", other="Other recipients", all="All outgoing mail"}
-local taskLabels = {orders="Fill orders", bank="Mail items to your bank alt", upgrades="Mail upgrades and recipes to your alts",
+local taskLabels = {orders="Fill orders", bank="Mail items to your bank alt", upgrades="Mail items your alts need",
     other="Mail to other recipients", all="Review all outgoing mail"}
 local reasons = {ah="Auction", de="Disenchant", bank="Bank", vendor="Vendor", friend="Profession route",
     ["return"]="Return to sender", noprice="No current AH price", payback="Payback"}
@@ -44,20 +44,25 @@ end
 local function scan()
     local result, bank = ns.Bags.Evaluate(), ns.Config.BankAlt()
     local list = {}
+    waitingForAdvice = false
     for _, item in ipairs(result.mail) do
         local r = item.result
         local to = r.to or bank
         for _, s in ipairs(item.slots) do
             local advice=ns.ItemTreeAdvice(item.itemID,item.link,{bag=s.bag,slot=s.slot,count=s.count,item=item})
-            local u=r.altUpgrade or r.altBagUpgrade
-            local reason = (u and u.kind=="recipe" and "Learn recipe") or (u and u.kind=="equipment" and (u.slotName or "Equipment").." upgrade")
-                or (u and ("Bag upgrade (+"..(u.capacity-u.size)..")")) or r.what or reasons[r.route] or r.reason or "Mail"
-            local stackKey=table.concat({s.bag,s.slot,item.itemID,item.link or "",s.count},"\031")
-            local id = table.concat({s.bag, s.slot, item.itemID, item.link or "", s.count, to or "",
-                r.route or "", reason, advice, u and mailer.UpgradeIdentity(u) or "",
-                u and item.sharedRows[1].item.guid or ""}, "\031")
-            local group = r.route=="altUpgrade" and "upgrades" or (r.to and "other" or "bank")
-            list[#list+1] = {id=id, stackKey=stackKey, item=item, slot=s, to=to, reason=reason, advice=advice, task=group}
+            if advice == "ItemTree loading" or advice == "Shared evaluation loading" then
+                waitingForAdvice = true
+            elseif advice == "" then
+                local u=r.altUpgrade or r.altBagUpgrade
+                local reason = (u and u.kind=="material" and "Materials for "..u.name) or (u and u.kind=="recipe" and "Learn recipe") or (u and u.kind=="equipment" and (u.slotName or "Equipment").." upgrade")
+                    or (u and ("Bag upgrade (+"..(u.capacity-u.size)..")")) or r.what or reasons[r.route] or r.reason or "Mail"
+                local stackKey=table.concat({s.bag,s.slot,item.itemID,item.link or "",s.count},"\031")
+                local id = table.concat({s.bag, s.slot, item.itemID, item.link or "", s.count, to or "",
+                    r.route or "", reason, u and mailer.UpgradeIdentity(u) or "",
+                    u and item.sharedRows[1].item.guid or ""}, "\031")
+                local group = r.route=="altUpgrade" and "upgrades" or (r.to and "other" or "bank")
+                list[#list+1] = {id=id, stackKey=stackKey, item=item, slot=s, to=to, reason=reason, task=group}
+            end
         end
     end
     table.sort(list, function(a,b)
@@ -87,15 +92,12 @@ local function choose(key)
     if key=="orders" then ns.Orders.Show(true); return end
     task, page, note = key, 1, nil
     review(allRows)
-    if key=="bank" and ns.Config.BankAlt() then ns.FillOutgoingDefaults() end
+    if key=="bank" and ns.Config.BankAlt() then ns.FillBankTaskRecipient() end
     render()
 end
 
 local function selected(row)
-    if not row.to or row.advice == "ItemTree loading" or row.advice=="Shared evaluation loading" then return false end
-    if excluded[row.stackKey] then return false end
-    if choices[row.id] ~= nil then return choices[row.id] end
-    return row.advice == ""
+    return row.to ~= nil and not excluded[row.stackKey]
 end
 
 -- Derive the draft from the entire review, including rows on other pages.
@@ -122,11 +124,6 @@ function ns.UpgradeDraftTarget()
     return true,target
 end
 
-local function keepSource(row)
-    if row.advice=="Bag Steward: Keep" then return "Bag Steward" end
-    if row.advice=="ItemTree: Keep" then return "ItemTree" end
-end
-
 local function send(useShownRecipients,upgradeApproval)
     if mailer.Busy() then mailer.RequestStop("stopped by you"); return end
     if ns.Orders and ns.Orders.DraftActive() then return end
@@ -135,7 +132,7 @@ local function send(useShownRecipients,upgradeApproval)
     local draft, why = ns.ReadOutgoingDraft()
     if not draft then note=why; render(); return end
     local fresh, bank, settings = scan()
-    local byID, parts, ordered, allowedKeep = {}, {}, {}, {}
+    local byID, parts, ordered = {}, {}, {}
     for _, row in ipairs(fresh) do byID[row.id] = row end
     for _, old in ipairs(preview) do
         if selected(old) then
@@ -153,8 +150,6 @@ local function send(useShownRecipients,upgradeApproval)
                 ordered[#ordered+1] = live.item
             end
             slots[#slots+1] = live.slot
-            if (ns.IsKeepAdvice and ns.IsKeepAdvice(old.advice) or old.advice=="ItemTree: Keep")
-                and choices[old.id] then allowedKeep[live.item] = true end
         end
     end
     local items = {}
@@ -164,7 +159,6 @@ local function send(useShownRecipients,upgradeApproval)
         local part = ns.Bags.Part(item, parts[item], r)
         r.postage = (item.result.postage or 0) * part.stacks / item.stacks
         r.gain = mailer.GainOf(item, part.count, part.stacks, settings)
-        part.allowItemTreeKeep = allowedKeep[item] == true
         items[#items+1] = part
     end
     if #items == 0 then return end
@@ -177,11 +171,11 @@ local function send(useShownRecipients,upgradeApproval)
     local approvalScope = stillReviewed()
     local conflict,question,onlyUpgrades=mailer.UpgradeDraftChoice(items,bank,draft)
     if upgradeApproval and upgradeApproval~=conflict then
-        note="The draft or the selected upgrades changed. Review the recipients again."
+        note="The draft or the selected items changed. Review the recipients again."
         render();return
     end
     if conflict and not upgradeApproval then
-        note="Confirm the recipients before sending the upgrades."
+        note="Confirm the recipients before sending these items."
         if StaticPopupDialogs and StaticPopup_Show then
             local key="MAILSTEWARD_UPGRADE_RECIPIENTS"
             if not StaticPopupDialogs[key] then
@@ -229,10 +223,8 @@ render = function()
     frame.title:SetText(choosing and "Choose a mail task" or
         (reviewTask~="all" and taskNames[reviewTask]) or "Mail Steward")
     frame:SetHeight(124 + (choosing and math.max(1,nTasks)*35 or 41*math.max(1,math.min(PAGE,#preview))))
-    local kept=0
     for _, row in ipairs(preview) do
-        if selected(row) then count=count+1
-        elseif keepSource(row) then kept=kept+1 end
+        if selected(row) then count=count+1 end
     end
     for i, button in ipairs(frame.rows) do
         local row = preview[(page-1)*PAGE+i]
@@ -242,18 +234,9 @@ render = function()
             button.icon:SetTexture(row.item.icon)
             button.name:SetText(ns.Util.LinkName(row.item.link) or tostring(row.item.itemID))
             button.qty:SetText("×" .. row.slot.count)
-            local source,include=keepSource(row),selected(row)
-            -- A possible route is only actionable once the player overrides Keep.
-            if source and not include then
-                button.route:SetText("Keep on this character")
-                button.keep:SetText(source)
-            else
-                button.route:SetText((row.to or "No recipient") .. "  ·  " .. row.reason)
-                button.keep:SetText(source and "Keep overridden" or row.advice)
-            end
-            button.check:SetText(include and "|cff92e1be[X]|r" or "[ ]")
-            button:SetEnabled(not busy and row.to ~= nil and row.advice ~= "ItemTree loading"
-                and row.advice~="Shared evaluation loading")
+            button.route:SetText((row.to or "No recipient") .. "  ·  " .. row.reason)
+            button.check:SetText(selected(row) and "|cff92e1be[X]|r" or "[ ]")
+            button:SetEnabled(not busy and row.to ~= nil)
         end
     end
     frame.page:SetText(page .. " / " .. pages)
@@ -275,9 +258,9 @@ render = function()
         (not upgradeView and ns.OutgoingBatchMessage and ns.OutgoingBatchMessage()) or
         (upgradeView and not alt and count>0 and "Multiple alts selected. Each gets a separate letter.") or
         (not canSend and "Open Send Mail to send selected stacks.") or
+        (#preview == 0 and waitingForAdvice and (not choosing or nTasks==0) and "Checking outgoing stacks…") or
         (choosing and (nTasks>0 and "Choose a mail task." or "No stacks to mail under your routing rules.")) or
         (#preview == 0 and (task and task~="all" and "No stacks left for this task." or "No stacks to mail under your routing rules.")) or
-        (kept>0 and kept==#preview and "All stacks marked Keep. Select one to mail it anyway.") or
         (count == 0 and "Select a stack to include it in this mailing.") or
         (draftCount>0 and ("Include "..draftCount.." attached stack(s); matching items fill this mail first.")) or "")
 end
@@ -318,13 +301,7 @@ local function button(parent, name, width, height, fn)
 end
 
 local function pick(row)
-    local include=not selected(row)
-    -- Remember only actual checkbox choices. A recipient/advice refresh must
-    -- not turn every previously recommended stack into an implicit uncheck.
-    -- Exclusions follow the same carried stack across a routing change; an
-    -- explicit Keep inclusion remains tied to its exact reviewed decision ID.
-    excluded[row.stackKey]=not include or nil
-    choices[row.id] = include
+    excluded[row.stackKey] = selected(row) or nil
     note = nil
     render()
 end
@@ -361,8 +338,6 @@ local function build(anchor)
         b.name = label(b,"body","TOPLEFT",61,-2,285)
         b.qty = label(b,"small","TOPRIGHT",-3,-3)
         b.route = label(b,"small","TOPLEFT",61,-21,218)
-        b.keep = label(b,"small","TOPRIGHT",-3,-21,120)
-        b.keep:SetTextColor(1,.83,.3)
         b:RegisterForClicks("LeftButtonUp","RightButtonUp")
         b:SetScript("OnClick",function(self,mouse)
             if not self.row then return end
@@ -374,24 +349,7 @@ local function build(anchor)
             if self.row and self.row.item.link then
                 GameTooltip:SetOwner(self,"ANCHOR_LEFT")
                 GameTooltip:SetHyperlink(self.row.item.link)
-                local source=keepSource(self.row)
-                if source then
-                    local row=self.row
-                    GameTooltip:AddLine(source.." recommends keeping this stack.",1,.83,.3,true)
-                    for _,decision in ipairs(row.item.sharedRows or {}) do
-                        local item=decision.item
-                        if source=="Bag Steward" and item and item.bag==row.slot.bag and item.slot==row.slot.slot
-                            and decision.verdict=="Keep" and decision.reason and decision.reason~="Keep" then
-                            GameTooltip:AddLine(decision.reason,1,1,1,true)
-                            break
-                        end
-                    end
-                    if row.to then
-                        GameTooltip:AddLine((selected(row) and "Selected for " or "If selected, mail to ")..row.to..".",1,1,1,true)
-                    end
-                else
-                    GameTooltip:AddLine(self.row.item.result.reason or self.row.reason,1,1,1,true)
-                end
+                GameTooltip:AddLine(self.row.item.result.reason or self.row.reason,1,1,1,true)
                 local upgrade=self.row.item.result.altUpgrade
                 if upgrade and upgrade.kind=="equipment" and upgrade.previousLink then
                     local previous=ns.Util.LinkName(upgrade.previousLink)
@@ -535,7 +493,7 @@ ns.On("PLAYER_ENTERING_WORLD",install)
 ns.On("MAIL_SHOW",function() C_Timer.After(0,install) end)
 ns.On("MAIL_CLOSED",function()
     launcherPage=nil
-    choices, excluded, preview, page, note = {}, {}, {}, 1, nil
+    excluded, preview, page, note = {}, {}, 1, nil
     task, allRows = nil, nil
     if frame then frame:Hide() end
 end)

@@ -17,7 +17,7 @@ Orders are local to this account. They require known character identities on the
 - Uses Bag Steward’s shared Keep / Vendor / Auction / Bank decisions, including its configurable auction threshold.
 - When your outgoing mail includes both alt upgrades and other items, choose **Mail items to your bank alt**, **Mail upgrades to your alts**, or **Review all outgoing mail**. Separate profession or other recipient routes also appear when available. Each task shows its stack count.
 - With Bag Steward and Alt Steward, upgrade rows show which alt can use the equipment or larger bag. Review the rows and click **Send selected** to send that task's selected stacks. Use **Mail tasks** to switch lists. Bag Steward's **Send to alt** filter lets you exclude items from future upgrade mailings.
-- Keeps protected carried items unchecked and lets you review or change their storage choice.
+- The outgoing list shows stacks with a delivery destination. Review protected items in Bag Steward.
 - Keeps eligible recommendations selected through refreshes and confirmed bank changes while preserving your individual unchecks.
 - Asks before saving a new mail recipient as your bank alt. Recent-recipient history stays separate from bank routing.
 - When the To field and bank alt differ, asks whether to set the new bank alt and review the list, use the shown recipients, or cancel.

@@ -1,3 +1,8 @@
+## 1.7.3
+
+- Bank mail lists outgoing stacks and follows their intended recipients. Materials reserved for an active project stay with the character who needs them.
+- The Send button prevents postage on an empty letter with an automatically filled subject.
+
 ## 1.7.2
 
 - Hide the native Request reagents shortcut while Profession Steward is open. It returns when you switch back to the original crafting window.

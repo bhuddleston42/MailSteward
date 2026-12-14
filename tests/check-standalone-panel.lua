@@ -154,35 +154,24 @@ nativePane:Hide()
 DaylightUI.Mail.Send.page=pane
 pane:Show()
 assert(f:IsVisible() and launcherFor(pane):IsVisible(),"return to the original host")
-assert(f.rows[1].row.to=="Anne" and not checked(f.rows[1]))
-assert(f.rows[2].row.to=="Zed" and checked(f.rows[2]) and checked(f.rows[3]))
-assert(f.rows[1].route.value=="Keep on this character" and f.rows[1].keep.value=="ItemTree")
+assert(f.rows[1].row.to=="Zed" and checked(f.rows[1]) and checked(f.rows[2]))
+assert(not f.rows[3]:IsVisible(), "ItemTree Keep must not occupy an outgoing row")
 do
-    local oldAdvice,oldTip=ns.ItemTreeAdvice,GameTooltip
-    ns.ItemTreeAdvice=function()return "Bag Steward: Keep" end
-    b.sharedRows={{verdict="Keep",item={bag=0,slot=3},reason="Needed for cooking"}}
+    local oldAdvice=ns.ItemTreeAdvice
+    ns.ItemTreeAdvice=function() return "Bag Steward: Keep" end
     events.BAG_UPDATE_DELAYED()
-    assert(not f.send.enabled and f.status.value:find("All stacks marked Keep",1,true))
-    for i=1,3 do
-        local row=f.rows[i]
-        assert(not checked(row) and row.route.value=="Keep on this character" and row.keep.value=="Bag Steward")
-    end
-    local tip={}
-    GameTooltip={SetOwner=noop,SetHyperlink=noop,AddLine=function(_,line)tip[#tip+1]=line end,Show=noop}
-    f.rows[1].scripts.OnEnter(f.rows[1])
-    assert(tip[2]=="Needed for cooking" and tip[3]:find("If selected, mail to Anne",1,true) and not table.concat(tip):find("Auction"))
-    click(f.rows[1])
-    assert(checked(f.rows[1]) and f.rows[1].route.value=="Anne  ·  Auction" and f.rows[1].keep.value=="Keep overridden")
-    click(f.rows[1])
-    assert(not f.send.enabled and f.rows[1].route.value=="Keep on this character")
-    b.sharedRows=nil
-    ns.ItemTreeAdvice,GameTooltip=oldAdvice,oldTip
+    assert(not f.send.enabled and f.status.value:find("No stacks to mail",1,true))
+    for _,row in ipairs(f.rows) do assert(not row:IsVisible() and not row.row) end
+    ns.ItemTreeAdvice=function(_,_,stack) return stack.slot==2 and "" or "Bag Steward: Keep" end
+    events.BAG_UPDATE_DELAYED()
+    assert(f.send.enabled and f.rows[1].row.slot.slot==2 and not f.rows[2]:IsVisible())
+    ns.ItemTreeAdvice=oldAdvice
     resetVisit()
 end
 local menuOpened=0
 ns.ShowStewardItemMenu=function(row,owner)assert(row==owner.row);menuOpened=menuOpened+1 end
 f.rows[1].scripts.OnClick(f.rows[1],"RightButton")
-assert(menuOpened==1 and not checked(f.rows[1]) and f.rows[1].clicks[2]=="RightButtonUp")
+assert(menuOpened==1 and checked(f.rows[1]) and f.rows[1].clicks[2]=="RightButtonUp")
 -- Exercise the real default ownership hooks together with the real panel.
 ns.Config.Clean=function(v)return v end
 ns.PlayerName=function()return "Current Character"end
@@ -202,34 +191,41 @@ compose.Clear()
 -- A native/autocomplete refresh can write the unchanged default again.
 pane.to:SetText(pane.to:GetText());pane.subject:SetText(pane.subject:GetText())
 assert(not ns.OutgoingDraftHasText(),"Clear and helper refill must not block Send selected")
-click(f.rows[2]); click(f.send)
+click(f.rows[1]); click(f.send)
 assert(#sent==1,"normal LeftButton click must start the batch: "..tostring(f.status.value))
 assert(pane.to:GetText()=="Anne" and pane.subject:GetText()=="Outgoing Mail")
 assert(sent[1].draft.to=="Anne" and sent[1].draft.subject=="Outgoing Mail")
 assert(#sent==1 and #sent[1].items==1 and sent[1].items[1].slots[1].slot==2)
 assert(sent[1].items[1].result.postage==30 and a.result.postage==60)
 assert(sent[1].settings==data.settings)
-click(f.rows[1]); click(f.send)
-assert(#sent==2 and sent[2].items[1].itemID==2 and sent[2].items[1].allowItemTreeKeep)
+-- Revalidate the selection if advice changes before a bag refresh.
+local originalAdvice=ns.ItemTreeAdvice
+ns.ItemTreeAdvice=function() return "Bag Steward: Keep" end
+click(f.send)
+assert(#sent==1 and not f.send.enabled and not f.rows[1]:IsVisible())
+ns.ItemTreeAdvice=function() return "" end
+resetVisit()
 bank="Changed"; click(f.send)
-assert(#sent==2 and f.status.value:find("changed") and not checked(f.rows[1]))
+assert(#sent==1 and f.status.value:find("changed"))
+ns.ItemTreeAdvice=originalAdvice
 resetVisit()
 a.slots[1].count=7; click(f.send)
-assert(#sent==2 and f.status.value:find("changed"))
+assert(#sent==1 and f.status.value:find("changed"))
 resetVisit()
-click(f.rows[3]) -- Explicitly exclude the second stack; other recommendations keep their defaults.
+click(f.rows[2]) -- Explicitly exclude the second stack; other recommendations keep their defaults.
 a.slots[1].slot=6
 data.mail[#data.mail+1]=item(3,"Zed",{{bag=0,slot=4,count=3}})
 events.BAG_UPDATE_DELAYED()
 assert(f.send.enabled)
-for i=1,4 do
+assert(not f.rows[4]:IsVisible())
+for i=1,3 do
     local r=f.rows[i].row
     if r.slot.slot==2 or r.item.itemID==2 then assert(not checked(f.rows[i]),"explicit uncheck and Keep stay excluded")
     else assert(checked(f.rows[i]),"moved/new eligible stacks retain recommendation defaults")end
 end
 resetVisit()
 ready=false; events.BAG_UPDATE_DELAYED()
-assert(not f.send.enabled and not f.rows[1].enabled)
+assert(not f.send.enabled and not f.rows[1]:IsVisible() and f.status.value:find("Checking outgoing stacks",1,true))
 ready=true; events.BAG_UPDATE_DELAYED(); assert(f.send.enabled)
 local before = #sent
 for _, field in ipairs({"to","subject","body","gold","silver","copper"}) do
@@ -277,35 +273,34 @@ assert(#sent==priorSendCount+1 and sent[#sent].alt=="Barmooney Kal","the next de
 bank="Former Bank";pane.to:SetText(bank)
 data.mail={item(10,nil,{{bag=0,slot=1,count=1}}),item(11,nil,{{bag=0,slot=2,count=1}}),item(2,nil,{{bag=0,slot=3,count=1}})}
 resetVisit()
-assert(checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]))
+assert(checked(f.rows[1]) and checked(f.rows[2]) and not f.rows[3]:IsVisible())
 click(f.rows[1])
 assert(not checked(f.rows[1]) and checked(f.rows[2]),"unchecking one stack must leave other recommendations selected")
 pane.to:SetText("Chosen Bank");priorSendCount=#sent;click(f.send)
 StaticPopupDialogs[bankPopup.key].OnAccept(nil,bankPopup.data)
 assert(bank=="Chosen Bank" and #sent==priorSendCount,"bank confirmation still requires review before sending")
-assert(not checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]),
-    "bank change must retain explicit uncheck, select eligible stacks and leave Keeps unchecked")
+assert(not checked(f.rows[1]) and checked(f.rows[2]) and not f.rows[3]:IsVisible(),
+    "bank change must retain explicit uncheck, select eligible stacks and omit Keeps")
 data.mail[#data.mail+1]=item(12,nil,{{bag=0,slot=4,count=1}})
 events.BAG_UPDATE_DELAYED()
-assert(not checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]) and checked(f.rows[4]),
+assert(not checked(f.rows[1]) and checked(f.rows[2]) and checked(f.rows[3]) and not f.rows[4]:IsVisible(),
     "new eligible stacks use recommendation defaults after another stack was toggled")
 ready=false;events.BAG_UPDATE_DELAYED()
 assert(not f.send.enabled,"unavailable advice cannot select anything")
 ready=true;events.BAG_UPDATE_DELAYED()
-assert(not checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]) and checked(f.rows[4]),
+assert(not checked(f.rows[1]) and checked(f.rows[2]) and checked(f.rows[3]) and not f.rows[4]:IsVisible(),
     "advice loading and recovery cannot clear the rest of the selection")
 local ordinaryAdvice=ns.ItemTreeAdvice
 ns.ItemTreeAdvice=function(id,...)if id==11 then return "Bag Steward: Keep" end;return ordinaryAdvice(id,...)end
 events.BAG_UPDATE_DELAYED()
-assert(not checked(f.rows[2]) and checked(f.rows[4]),"a new Keep decision stays unchecked without unselecting other eligible stacks")
+assert(f.rows[2].row.item.itemID==12 and checked(f.rows[2]) and not f.rows[3]:IsVisible(),"a new Keep decision removes only the affected stack")
 ns.ItemTreeAdvice=ordinaryAdvice;events.BAG_UPDATE_DELAYED()
-click(f.rows[3]);assert(checked(f.rows[3]),"an explicit Keep override remains available")
 pane.to:SetText("Another Bank");priorSendCount=#sent;click(f.send)
 StaticPopupDialogs[bankPopup.key].OnAccept(nil,bankPopup.data)
-assert(#sent==priorSendCount and not checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]) and checked(f.rows[4]),
-    "rerouting preserves exclusions without carrying an old Keep approval to another recipient")
+assert(#sent==priorSendCount and not checked(f.rows[1]) and checked(f.rows[2]) and checked(f.rows[3]) and not f.rows[4]:IsVisible(),
+    "rerouting preserves exclusions while Keeps remain outside the list")
 resetVisit()
-assert(checked(f.rows[1]) and checked(f.rows[2]) and not checked(f.rows[3]) and checked(f.rows[4]),
+assert(checked(f.rows[1]) and checked(f.rows[2]) and checked(f.rows[3]) and not f.rows[4]:IsVisible(),
     "a new mailbox visit starts with normal recommendations rather than stale checkbox state")
 busy=true; click(f.send); assert(stops==1)
 pane:Hide(); assert(stops==2 and not f:IsVisible() and not ns.DaylightSendTab())
@@ -358,7 +353,7 @@ click(f.changeTask);click(f.tasks.upgrades)
 pane.to:SetText("Wrong Recipient");priorSendCount=#sent
 click(f.send);local pending=bankPopup
 click(f.changeTask);click(f.tasks.bank);StaticPopupDialogs[pending.key].OnAccept(nil,pending.data)
-assert(pane.to:GetText()=="Wrong Recipient","bank task preserves a typed recipient for mismatch review")
+assert(pane.to:GetText()==bank and ns.IsOutgoingDefault(pane.to),"choosing Bank mail replaces the previous task recipient on an otherwise empty draft")
 assert(#sent==priorSendCount,"an upgrade confirmation cannot send bank mail")
 click(f.changeTask);click(f.tasks.upgrades);pane.to:SetText("Second Kal");click(f.send)
 assert(#sent==priorSendCount+1 and #sent[#sent].items==1 and sent[#sent].items[1].itemID==20)

@@ -124,7 +124,7 @@ mail=prepare();pane.body:UserText("New letter while waiting");pane.subject:UserT
 check(pane.body:GetText()=="New letter while waiting" and pane.subject:GetText()=="Next subject","new authored fields survive old success")
 check(not pane.foot.last[1].off,"new authored draft stays usable")
 mail=prepare();pane.subject:UserText("Torn Bear Pelt");success(mail)
-check(pane.subject:GetText()=="Torn Bear Pelt" and not pane.foot.last[1].off,"explicit same-name subject survives real native ItemSubject cleanup")
+check(pane.subject:GetText()=="Torn Bear Pelt" and pane.foot.last[1].off,"explicit subject survives cleanup while the empty letter stays blocked")
 mail=prepare();attachments={{name="New attachment",id=9,count=1}};lastConfirmed=mail;mail.sent=true
 signal(confirmed,mail);busy=false;signal(sent,1);drain()
 check(#attachments==1 and pane.stack.tiles[1].name=="New attachment","newer attached draft is rendered and retained")
@@ -137,6 +137,6 @@ attachments={};mail.sent=true;lastConfirmed=mail;signal(confirmed,mail);drain()
 check(#pane.stack.tiles==1 and pane.foot.last[1].off,"late confirmed success after Stop reconciles composer and guards Send")
 mail=prepare();send.state.reply=7;attachments={};lastConfirmed=mail;mail.sent=true
 signal(confirmed,mail);busy=false;signal(sent,1);drain()
-check(send.state.reply==7 and not pane.foot.last[1].off,"new reply survives prior letter confirmation")
+check(send.state.reply==7 and pane.foot.last[1].off,"new empty reply survives prior confirmation and waits for content")
 check(clears==0,"all scenarios avoid clearing attachments")
 print("Passed "..checks.." composer-refresh checks with "..(nativeSource and "actual native Render/ItemSubject/success handler" or "portable native-composer fixture")..".")

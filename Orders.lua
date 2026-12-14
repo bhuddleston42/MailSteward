@@ -171,7 +171,7 @@ api.OpenOrders = Orders.List
 
 function api.MaterialStatus()
     local guid, name, realm, faction = identity()
-    local result = {reserved={}, outstanding={}, requesterGUID=guid}
+    local result = {reserved={}, outstanding={}, ordersBySupplier={}, requesterGUID=guid}
     if not guid then return result end
     result.bankName = ns.Config.BankAlt()
     if result.bankName then
@@ -182,7 +182,12 @@ function api.MaterialStatus()
         end
     end
     for _, order in ipairs(records()) do
-        if order.realm == realm and order.faction == faction then
+        if order.realm == realm and order.faction == faction and order.remaining > 0 then
+            -- As seen by this supplier, including when another character is online.
+            local rows = result.ordersBySupplier[order.bankGUID] or {}
+            result.ordersBySupplier[order.bankGUID] = rows
+            rows[#rows+1] = {fulfiller=true, requesterGUID=order.requesterGUID, requester=order.requester,
+                itemID=order.itemID, remaining=order.remaining}
             local stock = result.reserved[order.bankGUID] or {}
             result.reserved[order.bankGUID] = stock
             stock[order.itemID] = (stock[order.itemID] or 0) + order.remaining

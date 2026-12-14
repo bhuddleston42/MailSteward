@@ -3,11 +3,12 @@ local ready=false
 local watchedSteward,watchedRoster
 local function steward() return BagSteward and BagSteward.initialized and BagSteward end
 local function upgradeOf(row)
-    return row and (row.altEquipmentUpgrade or row.altBagUpgrade or row.altRecipe)
+    return row and (row.altEquipmentUpgrade or row.altBagUpgrade or row.altRecipe or row.altMaterial)
 end
 local function upgradeProviders(bs,upgrade)
     if not bs or not AltSteward or type(upgrade)~="table" then return end
     if upgrade.kind=="recipe" then return bs.CanMailAltRecipe,bs.RecordRecipeDelivery end
+    if upgrade.kind=="material" then return bs.CanMailAltMaterial,bs.RecordMaterialDelivery end
     if upgrade.kind=="equipment" then
         return bs.CanMailAltEquipment,AltSteward.RecordEquipmentUpgradeDelivery
     end
@@ -15,7 +16,12 @@ local function upgradeProviders(bs,upgrade)
 end
 local function exact(id,link,slot)
     local bs=steward()
-    local row=bs and slot and slot.bag~=nil and slot.slot~=nil and bs.bySlot[slot.bag..":"..slot.slot]
+    if not bs or not slot or slot.bag==nil or slot.slot==nil then return end
+    if bs.Decision then
+        local row=bs.Decision(slot.bag,slot.slot,id,link,slot.count,slot.itemGUID or slot.guid)
+        return row
+    end
+    local row=bs.bySlot and bs.bySlot[slot.bag..":"..slot.slot]
     if row and row.item.id==id and row.item.link==link and row.item.count==slot.count then return row end
 end
 function ns.PrepareStewardMail()
@@ -44,7 +50,7 @@ function ns.StewardMailGroups(groups)
             -- Each recommended physical upgrade fills one slot, even when several
             -- copies share a link and recipient. Preserve that identity through Part.
             local key=row and row.verdict or "Review"
-            if upgradeOf(row) then key=slot end
+            if upgradeOf(row) or (row and row.split) then key=slot end
             if row and row.altMailExcluded then key="Excluded from alt mail" end
             if not buckets[key] then buckets[key]={slots={},rows={}};order[#order+1]=key end
             local bucket=buckets[key]
@@ -63,6 +69,9 @@ end
 
 function ns.StewardMailDecision(item,own,settings)
     local row=item.sharedRows and item.sharedRows[1]
+    if row and row.split then
+        return {action="keep",reason="Split this stack first",altMailExcluded=true,vendor=own.vendor}
+    end
     if not row or ns.Valuation.HardKeep(own) then return own end
     if row.altMailExcluded then
         return {action="keep",reason="Removed from alt mail",altMailExcluded=true,vendor=own.vendor}
@@ -72,16 +81,15 @@ function ns.StewardMailDecision(item,own,settings)
         local upgrade=upgradeOf(row)
         local validate,record=upgradeProviders(steward(),upgrade)
         if type(upgrade)=="table" and type(upgrade.name)=="string" and upgrade.name~="" and
-            item.stacks==1 and item.count==1 and item.bound~=true and
+            item.stacks==1 and item.count==(upgrade.kind=="material" and upgrade.count or 1) and item.bound~=true and
             type(validate)=="function" and type(record)=="function" then
             return {action="mail",route="altUpgrade",to=upgrade.name,
-                what=upgrade.kind=="recipe" and "Learn recipe" or upgrade.kind=="equipment" and "Equipment upgrade" or "Bag upgrade",
+                what=upgrade.kind=="material" and "Materials" or upgrade.kind=="recipe" and "Learn recipe" or upgrade.kind=="equipment" and "Equipment upgrade" or "Bag upgrade",
                 reason=row.reason,altUpgrade=upgrade,altBagUpgrade=row.altBagUpgrade,
                 postage=settings.postage or 30,vendor=own.vendor}
         end
         return {action="keep",reason="Alt upgrade unavailable",altMailExcluded=true,vendor=own.vendor}
     end
-    if row.verdict=="Keep" then return own end -- offered keeps remain unchecked and explicitly selectable
     if row.verdict~="AH" and row.verdict~="Bank" then
         return {action="keep",kind=ns.Valuation.K.notWorth,reason="Bag Steward: "..row.verdict,
             vendor=own.vendor,shared=true}
@@ -96,7 +104,19 @@ function ns.StewardMailDecision(item,own,settings)
             net=net+decision.auctionNet;gain=gain+decision.auctionGain
         else known=false end
     end
-    if row.verdict=="AH" and known then r.ahNet,r.gain=net,gain end
+    if row.verdict=="AH" and known then
+        r.ahNet,r.gain=net,gain
+        local bs=steward()
+        -- Older Bag Steward releases included postage in their auction figures.
+        if bs and bs.Liquidate and r.postage>0 then
+            r.ahNet,r.gain=net-r.postage,gain-r.postage
+            r.threshold=ns.Valuation.Threshold(r.vendor,settings)
+            if r.gain<r.threshold then
+                r.action,r.route,r.kind="keep",nil,ns.Valuation.K.notWorth
+                r.reason="Auction gain after postage is below your mailing minimum."
+            end
+        end
+    end
     return r
 end
 
@@ -113,16 +133,17 @@ local function validateUpgrade(stack,recipient,staged,attached)
     local to=ns.Characters.CleanSpaces(recipient)
     local why="Alt upgrade changed. Review the recipients again."
     local validate,record=upgradeProviders(bs,upgrade)
+    local count=upgrade and upgrade.kind=="material" and upgrade.count or 1
     if type(validate)~="function" or type(record)~="function"
         or not source or type(upgrade)~="table" or result.route~="altUpgrade"
         or type(upgrade.name)~="string" or result.to~=upgrade.name or not to
         or to:lower()~=upgrade.name:lower() or source.id~=stack.itemID
-        or source.link~=stack.link or source.count~=1 or stack.count~=1 or stack.slot~=source.slot
+        or source.link~=stack.link or source.count~=count or stack.count~=count or stack.slot~=source.slot
         or stack.bag~=source.bag or ns.Pins and ns.Pins.Effective(source.id) then return false,why end
     local item=source
     if not staged then
         item=bs.ReadItem and bs.ReadItem(stack.bag,stack.slot)
-        if not item or item.id~=source.id or item.link~=source.link or item.count~=1
+        if not item or item.id~=source.id or item.link~=source.link or item.count~=count
             or (source.guid and source.guid~=item.guid) then return false,why end
     end
     local claims={}
@@ -134,12 +155,14 @@ local function validateUpgrade(stack,recipient,staged,attached)
 end
 ns.ValidateAltBagUpgrade=validateUpgrade
 ns.ValidateAltEquipmentUpgrade=validateUpgrade
+ns.ValidateAltMaterial=validateUpgrade
 
 function ns.SharedItemAdvice(id,link,stack)
     local bs=steward()
     if not bs then return false end
     local result=stack and stack.item and stack.item.result
     local current=exact(id,link,stack)
+    if current and current.split then return true,"Split this stack first" end
     if current and current.altMailExcluded then return true,"Removed from alt mail" end
     if stack and stack.item and bs.IsAltBagExcluded then
         for _,source in ipairs(stack.item.sharedRows or {}) do
@@ -169,6 +192,7 @@ function ns.SharedItemAdvice(id,link,stack)
     if not row then return true,"Shared evaluation loading" end
     if bs.ActiveEvaluator and bs.ActiveEvaluator()~="legacy" and bs.ItemTreeFacts
         and not bs.ItemTreeFacts(row.item) then return true,"Shared evaluation loading" end
+    if row.split then return true,"Split this stack first" end
     if staged and bs.ReadCarriedItems and bs.BuildSupplyContext and bs.EvaluateUsingProvider then
         -- Recheck a staged stack against today's settings and remaining supplies.
         -- Its synthetic location is used only for evaluation, never for an item action.
