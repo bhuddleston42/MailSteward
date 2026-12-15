@@ -105,7 +105,7 @@ end
 local function act(button)
     local row = button.order
     if not row then return end
-    if row.mine and mode == "manage" then
+    if row.mine and (mode == "manage" or mode == "mine") then
         if confirmID ~= row.id then
             confirmID = row.id
             refresh()
@@ -132,7 +132,11 @@ refresh = function()
     local rows, shopping, bankKnown, hasShopping = {}, mode == "shopping", false, false
     for _, row in ipairs(Orders.List()) do
         if row.fulfiller and row.kind == "shopping" then hasShopping = true end
-        if row.fulfiller or (mode == "manage" and row.mine) then rows[#rows+1] = row end
+        if mode == "mine" then
+            if row.mine then rows[#rows+1] = row end
+        elseif row.fulfiller or (mode == "manage" and row.mine) then
+            rows[#rows+1] = row
+        end
     end
     if shopping then rows, bankKnown = Orders.ShoppingNeeds() end
     local bank = ns.Config.BankAlt()
@@ -140,8 +144,9 @@ refresh = function()
     local entry = mode == "manage" and not ns.Config.IsBankAltHere()
     panel.entry:SetShown(entry)
     panel.request.text:SetText(bank and ("Request from " .. bank) or "Choose bank alt")
-    panel.heading:SetText(shopping and "Shopping orders" or mode == "bank" and "Bank withdrawals" or mode == "mail" and "Fill orders" or "Mail orders")
-    panel.shopping:SetShown(hasShopping or shopping)
+    panel.heading:SetText(mode == "mine" and "My orders" or shopping and "Shopping orders"
+        or mode == "bank" and "Bank withdrawals" or mode == "mail" and "Fill orders" or "Mail orders")
+    panel.shopping:SetShown(mode ~= "mine" and (hasShopping or shopping))
     panel.shopping.text:SetText(shopping and "All orders" or "AH shopping list")
     panel.export:SetShown(shopping and #rows > 0 and Auctionator ~= nil)
     panel.list:ClearAllPoints()
@@ -357,6 +362,14 @@ end
 
 function Orders.Show(mailbox) open(mailbox and "mail" or "manage") end
 function Orders.ShowShopping() open("shopping") end
+
+function MailStewardOrderAPI.ShowMyOrders()
+    open("mine")
+end
+
+function MailStewardOrderAPI.OnOrdersChanged(callback)
+    ns.On("STEWARD_ORDERS_CHANGED",callback)
+end
 
 local function profession(parent, daylight)
     if not parent then return end

@@ -516,7 +516,7 @@ end
 
 local broker = LibStub and LibStub("LibDataBroker-1.1", true)
 if broker then
-    broker:NewDataObject("Daylight Outgoing Mail", {
+    broker:NewDataObject("Mail Steward", {
         type="launcher", icon="Interface\\Icons\\INV_Letter_15", label="Mail Steward",
         OnClick=function(_, mouse)
             if mouse == "RightButton" then ns.RoutesUI.Show(UIParent)

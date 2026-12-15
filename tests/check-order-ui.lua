@@ -87,6 +87,7 @@ local refreshShortcut
 EventRegistry={RegisterCallback=function(_,event,fn)
     if event=="ProfessionSteward.VisibilityChanged" then refreshShortcut=fn end
 end}
+MailStewardOrderAPI={}
 assert(loadfile(arg[1].."/OrderUI.lua"))("DaylightOutgoingMail",ns)
 events.PLAYER_ENTERING_WORLD()
 events.TRADE_SKILL_SHOW()
@@ -144,6 +145,15 @@ f.rows[1].action:click()
 assert(not cancelled)
 f.rows[1].action:click()
 assert(cancelled==91 and not f.rows[1]:IsShown())
+rows={{id=93,itemID=2320,fulfiller=true,remaining=3,quantity=3,kind="shopping"},
+    {id=94,itemID=2589,name="Linen Cloth",mine=true,remaining=2,quantity=12,kind="shopping",bank=bank}}
+MailStewardOrderAPI.ShowMyOrders()
+assert(f.heading.value=="My orders" and not f.entry:IsShown() and not f.shopping:IsShown())
+assert(not f.rows[2]:IsShown() and f.rows[1].info.value:find("2 of 12",1,true))
+f.rows[1].action:click()
+assert(cancelled==91 and f.rows[1].action.text.value=="Confirm cancellation")
+f.rows[1].action:click()
+assert(cancelled==94 and f.summary.value=="No open orders")
 here=true
 rows={{id=92,itemID=2589,name="Linen Cloth",requester="Baruisa Kal",fulfiller=true,remaining=12,quantity=12,carried=4,withdraw=8,staged=0}}
 events.BANKFRAME_OPENED()

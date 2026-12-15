@@ -1,3 +1,7 @@
+## 1.7.4
+
+- Review and cancel your own requests in My orders from Profession Steward. Choose Mail Steward in your broker display.
+
 ## 1.7.3
 
 - Bank mail lists outgoing stacks and follows their intended recipients. Materials reserved for an active project stay with the character who needs them.
