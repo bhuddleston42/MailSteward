@@ -4,6 +4,12 @@ Review what to send to your bank alt or profession contacts from your Send Mail 
 
 ![Requesting 12 Linen Cloth from a bank alt](https://media.forgecdn.net/attachments/2350/939/mail-steward-linen-png.png)
 
+## Named settings profiles
+
+Open **Profiles** to save sale rules, send preferences and display options. Each character starts with a separate profile. Choose a profile under **Current profile** to share future edits. **Copy from** replaces the active settings once. Use **Save as** first if you want a separate copy. Switching profiles takes effect in game.
+
+Sale rules, send preferences and display options transfer. Recipients, routes, locks, drafts and orders stay here.
+
 ## Orders
 
 Open `/ms orders` anywhere. Shift-click an item or enter its item ID, review the quantity, and choose **Request from** your configured bank alt. In a profession window, **Request reagents** calculates the shortfall for the selected recipe and craft count using the materials in your bags. Choose a fixed required reagent and review its quantity. You can cancel a request from the same list.

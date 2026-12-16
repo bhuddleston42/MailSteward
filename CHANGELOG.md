@@ -1,3 +1,7 @@
+## 1.8.0
+
+- Save named profiles for sale rules, send preferences and display options. Share future changes or copy settings once.
+
 ## 1.7.4
 
 - Review and cancel your own requests in My orders from Profession Steward. Choose Mail Steward in your broker display.

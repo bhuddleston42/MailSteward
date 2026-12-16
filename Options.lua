@@ -272,6 +272,10 @@ local function create()
     frame:SetBackdropColor(0.065, 0.07, 0.085, 0.98)
     frame:SetBackdropBorderColor(0.31, 0.36, 0.42, 1)
     text(frame, "Mail Steward", 16, 12, "title")
+    if ns.ShowProfiles then button(frame,"Profiles",237,8,93,ns.ShowProfiles) end
+    ns.RefreshProfileSettings=function()
+        if frame:IsShown() and render.Settings then render.Settings() end
+    end
     button(frame, "Orders", 337, 8, 93, function()
         frame:Hide()
         ns.Orders.Show()
