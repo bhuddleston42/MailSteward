@@ -1,6 +1,7 @@
 -- Send selected already sends. Keep the native composer from racing the batch
 -- or mailing its freshly refilled placeholders as a second, empty letter.
 local _, ns = ...
+local SENT_MESSAGE = "Mail sent."
 local completed = false
 local installed, feet = {}, {}
 local queued
@@ -46,7 +47,7 @@ end
 
 function ns.OutgoingBatchMessage()
     local label = ns.OutgoingMainSendBlock()
-    if label == "Already sent" then return "Sent. No second Send is needed." end
+    if label == "Already sent" then return SENT_MESSAGE end
 end
 
 local function paint()
@@ -130,7 +131,7 @@ ns.Mailer.OnSent(function(count)
     completed = true
     local send = native()
     if send and not usefulDraft(send) and send.Say then
-        send.Say("Sent by Mail Steward. No second Send is needed.", "GOOD")
+        send.Say(SENT_MESSAGE, "GOOD")
     end
     queuePaint()
 end)

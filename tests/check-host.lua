@@ -256,7 +256,7 @@ do
     panel.rows[1]:GetScript("OnClick")(panel.rows[1],"LeftButton")
     event("MAIL_SEND_INFO_UPDATE");drain()
     check(SendMailNameEditBox:GetText()=="Barzee Kal" and not panel.send:IsEnabled(),"unchecked single alt survives queued refill")
-    check(not panel.status:GetText():find("No second Send") and not SendMailMailButton:IsEnabled(),"fresh preview keeps empty native send guarded")
+    check(not panel.status:GetText():find("Mail sent.",1,true) and not SendMailMailButton:IsEnabled(),"fresh preview keeps empty native send guarded")
     attachments[1]={name="Linen Cloth",id=2589,count=1,link="|Hitem:2589|h[Linen Cloth]|h"}
     gift.result.to="Different Kal";event("BAG_UPDATE_DELAYED");drain()
     check(SendMailNameEditBox:GetText()=="Barzee Kal","attached draft cannot be redirected")

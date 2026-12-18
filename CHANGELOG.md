@@ -1,3 +1,7 @@
+## 1.8.1
+
+- Show a simple “Mail sent.” confirmation after sending a batch. The duplicate send guard remains in place.
+
 ## 1.8.0
 
 - Save named profiles for sale rules, send preferences and display options. Share future changes or copy settings once.
