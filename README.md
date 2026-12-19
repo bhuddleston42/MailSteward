@@ -50,6 +50,10 @@ Broker Steward brings your existing position over automatically. If a slot in an
 - **Daylight** — Pick the broker for a **Data Texts** slot in the Info Panel.
 - **Standalone bars** — Try [Broker Steward](https://github.com/bhuddleston42/BrokerWarden), Titan Panel or Bazooka. One display is enough.
 
+## UI support
+
+With **Daylight**, the send panel uses your mailbox’s buttons, menus and text styles. With **ForeverForge**, it uses the Forge font alongside the standard **Send Mail** window. The standard **Blizzard UI** works on its own. The **Profiles** window also supports **Ellesmere UI**.
+
 ## Credits and feedback
 
 Includes the [Mailworthy engine by Jake Dodge](https://github.com/sjdodge123/mailworthy) under the MIT license.
