@@ -514,6 +514,38 @@ SlashCmdList.DAYLIGHTOUTGOINGMAIL=function(input)
     if ns.DaylightSendTab() then show() else ns.SettingsUI.Show(UIParent) end
 end
 
+local function orderSummary(tip)
+    local orders = ns.Orders
+    if not (orders and orders.List and DaylightOutgoingMailDB) then return end
+    local ready, attached, missing, waiting, tasks = 0,0,0,0,{}
+    for _,row in ipairs(orders.List()) do
+        if row.fulfiller then
+            ready = ready + row.carried
+            attached = attached + row.staged
+            missing = missing + row.withdraw
+            tasks[#tasks+1] = row
+        elseif row.mine then
+            waiting = waiting + row.remaining
+        end
+    end
+    if #tasks>0 then
+        tip:AddDoubleLine("Orders to fill", "In bags  /  Attached  /  Needed", .4,.85,1, .4,.85,1)
+        if #tasks>4 then
+            tip:AddDoubleLine(#tasks.." orders", ("%d  /  %d  /  %d"):format(ready,attached,missing), 1,1,1, 1,1,1)
+        end
+        for i=1,math.min(4,#tasks) do
+            local row=tasks[i]
+            tip:AddDoubleLine(row.name.." → "..row.requester,
+                ("%d  /  %d  /  %d"):format(row.carried,row.staged,row.withdraw), 1,1,1,
+                row.withdraw>0 and 1 or .55, row.withdraw>0 and .75 or 1, .55)
+        end
+        if #tasks>4 then tip:AddLine(("and %d more"):format(#tasks-4),.8,.85,.9) end
+    end
+    if waiting>0 then
+        tip:AddDoubleLine("Requested by you",waiting.." still due",1,1,1,1,.8,.4)
+    elseif #tasks==0 then tip:AddLine("No open orders.",.8,.85,.9) end
+end
+
 local broker = LibStub and LibStub("LibDataBroker-1.1", true)
 if broker then
     broker:NewDataObject("Mail Steward", {
@@ -524,7 +556,8 @@ if broker then
             else SlashCmdList.DAYLIGHTOUTGOINGMAIL() end
         end,
         OnTooltipShow=function(tip)
-            tip:AddLine("Mail Steward")
+            if not tip.NumLines or tip:NumLines()==0 then tip:AddLine("Mail Steward") end
+            if tip.AddDoubleLine then orderSummary(tip) end
             tip:AddLine(ns.DaylightSendTab() and "Click to review outgoing stacks." or "Click for mail settings.")
             tip:AddLine("Right-click for routing.")
             tip:AddLine("Shift-click for orders.")

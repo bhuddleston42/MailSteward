@@ -1,3 +1,7 @@
+## 1.9.0
+
+- Hover over Mail Steward to check open orders, which ones you can fill, attachments and missing items.
+
 ## 1.8.1
 
 - Show a simple “Mail sent.” confirmation after sending a batch. The duplicate send guard remains in place.

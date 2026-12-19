@@ -42,7 +42,7 @@ Open a mailbox and select Send Mail, then click Mail Steward. Use `/ms` for sett
 
 ## What's a broker?
 
-A broker is a small icon or live readout from an addon. Choose **Mail Steward** to open Mail Steward or Shift-click for orders.
+A broker is a small icon or live readout from an addon. Hover over **Mail Steward** to see which orders you can fill, how many items are attached and what’s still missing. Shift-click to open orders.
 
 Broker Steward brings your existing position over automatically. If a slot in another display is empty after updating, select the new name above.
 
