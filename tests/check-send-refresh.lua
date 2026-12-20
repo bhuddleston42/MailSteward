@@ -40,6 +40,7 @@ GetMoney=function()return 99999 end
 ClearSendMail=function()clears=clears+1;attachments={}end
 SendMail=function()calls=calls+1 end
 DaylightUI={Mail={Window={}},L=setmetatable({},{__index=function(_,k)return k end}),
+    Pad={On=function()return false end},
     Style={INK={LABEL={},BAD={},MONEY={}},InkText=function()end},
     Win={Parts={Hex=function()return ""end}},MoneyString=tostring}
 local nativeSent
