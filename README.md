@@ -27,7 +27,7 @@ Orders are local to this account. They require known character identities on the
 - Keeps eligible recommendations selected through refreshes and confirmed bank changes while preserving your individual unchecks.
 - Asks before saving a new mail recipient as your bank alt. Recent-recipient history stays separate from bank routing.
 - When the To field and bank alt differ, asks whether to set the new bank alt and review the list, use the shown recipients, or cancel.
-- Fills a blank subject automatically, including after sending a batch.
+- Names each package from its contents. Two stacks of 10 and 6 Boar Intestines show up as **Boar Intestines (16)**. Mixed packages list up to two items and how many other kinds are inside. Multiple packages to the same recipient are numbered.
 - Combines an existing mail with selected stacks for the same recipient, keeping its attachments, subject and letter text. Overflow and other recipients get separate mails.
 - Sends selected whole stacks after your click, with recipient and slot checks, postage protection, Stop, and a receipt.
 - Shows Sending / Already sent on the main Send button to prevent an extra empty letter after the batch. New attachments, money, replies and authored drafts remain available normally.

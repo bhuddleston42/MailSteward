@@ -31,14 +31,21 @@ local function revision(page)
     return tracked.value
 end
 
+local function automaticSubject(send, page, value)
+    if value == "" then return true end
+    if send and send.state and send.state.reply then return false end
+    if ns.IsOutgoingDefault and ns.IsOutgoingDefault(page.subject) then return true end
+    if ns.IsOutgoingItemSubject then return ns.IsOutgoingItemSubject(send, page.subject) end
+    return send and send.state and value == send.state.previousItem
+end
+
 -- Capture the actual composer just before dispatch, including Daylight's item
 -- subject. The original batch draft can predate that automatic subject change.
 function ns.CaptureOutgoingMail(mail)
     local send,page=compose()
     local values=ns.OutgoingDraftFields()
     if not page or not values then return end
-    local automatic=values.subject=="" or send.state and values.subject==send.state.previousItem
-        or ns.IsOutgoingDefault and ns.IsOutgoingDefault(page.subject)
+    local automatic=automaticSubject(send, page, values.subject)
     local own=mail.draft~=nil
     if not own then
         own=not values.body:find("%S")
@@ -100,8 +107,7 @@ function ns.OutgoingDraftMatches(draft)
     if not current then return false end
     local send = compose()
     for _, key in ipairs(fields) do
-        local automatic = key=="subject" and draft.autoSubject and (current[key]==""
-            or send and send.state and current[key]==send.state.previousItem)
+        local automatic = key=="subject" and draft.autoSubject and automaticSubject(send, send.page, current[key])
         if current[key] ~= draft.fields[key] and not automatic then return false end
     end
     return (ns.Util.Call(GetSendMailMoney) or 0) == draft.money
@@ -116,7 +122,7 @@ function ns.ReadOutgoingDraft()
     local draft = {fields=values, to=ns.Config.Clean(values.to), subject=values.subject, body=values.body,
         money=ns.Util.Call(GetSendMailMoney) or 0, cod=ns.Util.Call(GetSendMailCOD) or 0, stacks={}}
     draft.replyID=send and send.kind=="native" and send.state.reply and send.page.frame.replyMailID or nil
-    draft.autoSubject=values.subject=="" or send and send.state and values.subject==send.state.previousItem
+    draft.autoSubject=automaticSubject(send, send.page, values.subject)
     -- Money/COD are separate from ordinary item batching, including unsent edit-box amounts.
     for _, key in ipairs({"gold", "silver", "copper"}) do
         if (tonumber(values[key]) or 0) > 0 then return nil, "Send or remove the gold/COD amount before starting an item batch." end

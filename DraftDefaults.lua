@@ -11,6 +11,12 @@ function ns.IsOutgoingDefault(box)
     return box and defaults[box] ~= nil and box:GetText() == defaults[box]
 end
 
+local edited = {}
+function ns.IsOutgoingItemSubject(send, box)
+    return box and send and send.state and box:GetText() == send.state.previousItem
+        and edited[box] ~= box:GetText()
+end
+
 local function watch(box)
     if not box or hooked[box] then return end
     hooked[box] = true
@@ -18,6 +24,8 @@ local function watch(box)
         -- Native EditBox notifications can arrive after SetText returns, and
         -- autocomplete/render code may set the same text again. Neither makes
         -- an untouched helper value an authored draft. A real edit still does.
+        if userInput then edited[box] = box:GetText()
+        elseif edited[box] ~= box:GetText() then edited[box] = nil end
         if not applying and (userInput or box:GetText() ~= defaults[box]) then defaults[box] = nil end
     end)
 end
@@ -50,6 +58,12 @@ local function fillDefaults(page, bankTask)
     page = page or send and send.page
     if not page or ns.Mailer.Busy() or (send and send.state and send.state.reply)
         or (mail and mail.Window and mail.Window.replyTo) then return end
+    -- Refresh the subject independently of recipient routing, including
+    -- when an existing draft prevents us from changing the destination.
+    if page.subject and not (send and send.state and send.state.sending) then
+        local title = ns.Mailer.AttachmentSubject and ns.Mailer.AttachmentSubject()
+        put(page.subject, title or ns.Mailer.SUBJECT or "Outgoing Mail", title and ns.IsOutgoingItemSubject(send, page.subject))
+    end
     local active,name
     if ns.UpgradeDraftTarget then active,name=ns.UpgradeDraftTarget() end
     if bankTask or active or routed==page.to then
@@ -74,7 +88,6 @@ local function fillDefaults(page, bankTask)
     name = ns.Config.Clean(name)
     local own = ns.PlayerName()
     if name and (not own or name:lower() ~= own:lower()) then put(page.to, name, bankTask) end
-    put(page.subject, ns.Mailer.SUBJECT or "Outgoing Mail")
 end
 
 function ns.FillOutgoingDefaults(page)

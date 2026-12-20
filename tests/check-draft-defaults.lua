@@ -46,6 +46,21 @@ events.PLAYER_ENTERING_WORLD()
 check(pane.to:GetText()=="Previous Alt","existing Daylight successful-recipient history fills a blank recipient")
 check(pane.subject:GetText()=="Outgoing Mail","blank subject gets an automatic subject")
 check(ns.IsOutgoingDefault(pane.to) and ns.IsOutgoingDefault(pane.subject),"own untouched defaults are distinguishable from a draft")
+assert(loadfile(source.."/Draft.lua"))("DaylightOutgoingMail",ns)
+ns.Util.Call=function(fn,...) if fn then return fn(...) end end
+ns.Mailer.PER_MAIL=12
+check(ns.ReadOutgoingDraft().autoSubject,"helper subject can be replaced at dispatch")
+ns.Mailer.AttachmentSubject=function() return "Copper Ore (8)" end
+events.MAIL_SEND_INFO_UPDATE();drain()
+check(pane.subject:GetText()=="Copper Ore (8)" and ns.ReadOutgoingDraft().autoSubject,"preview follows attachments")
+send.state.previousItem="Copper Ore (8)"
+pane.subject:UserText("Copper Ore (8)")
+ns.Mailer.AttachmentSubject=function() return "Copper Ore (12)" end
+events.MAIL_SEND_INFO_UPDATE();drain()
+check(not ns.ReadOutgoingDraft().autoSubject and pane.subject:GetText()=="Copper Ore (8)","typed title identical to a suggestion stays authored")
+send.state.previousItem=nil
+ns.Mailer.AttachmentSubject=nil
+pane.subject:SetText("");send.Fill(pane)
 pane.to:SetText("New Recipient")
 check(not ns.IsOutgoingDefault(pane.to),"editing a recipient makes it a real draft")
 send.Fill(pane)

@@ -233,6 +233,7 @@ complete();assert(#attachments==2 and #outgoing==1)
 -- Native Daylight may automatically title the newly attached first item.
 DaylightUI.Mail.Send.state.previousItem="Item 909";page.subject:SetText("Item 909")
 drain();assert(#outgoing==2 and outgoing[2].count==2 and outgoing[2].body=="")
+assert(outgoing[2].subject=="Item 909, Item 910 [2/2]")
 complete();assert(not m.Busy() and m.Receipt().stacks==14 and m.Receipt().sent==2)
 assert(remembered[#remembered]=="Banker Kal" and clears==oldClears)
 
@@ -592,8 +593,31 @@ do
     send.Send();drain();m.Stop("timeout")
     assert(m.PendingOrder() and o.List()[1].remaining==2)
     send.Send();assert(#outgoing==6)
+    assert(outgoing[6].subject=="Item 2589 (2)")
     complete();ns.Fire("MAIL_SEND_SUCCESS")
     assert(#o.List()==0 and not o.DraftActive())
     assert(#errors==0,table.concat(errors,", "))
     print("Orders passed protected drafts, exact splits, edits, stop, cancellation, failed send, retry, partial and late confirmation.")
+end
+
+do
+    local function stack(id, name, count)
+        return {itemID=id, link="|Hitem:"..id.."|h["..name.."]|h", count=count}
+    end
+    local a=stack(1,"Boar Intestines",10)
+    local b=stack(1,"Boar Intestines",6)
+    local c=stack(2,"Linen Cloth",3)
+    local mail={to="Bank",stacks={c},attached={a,b}}
+    assert(m.Subject({mail},1)=="Boar Intestines (16)")
+    mail.attached={a,c,b,stack(3,"Silverleaf",1)}
+    assert(m.Subject({mail},1)=="Boar Intestines (16) +2 more")
+    mail.attached={c,stack(3,"Silverleaf",1),a,b}
+    assert(m.Subject({mail},1)=="Linen Cloth (3), Silverleaf +1 more")
+    mail.attached={stack(4,string.rep("界",30),2)}
+    local subject=m.Subject({mail,{to="Other"},mail},1)
+    assert(#subject<=64 and subject:match("^"..string.rep("界",17).."%.%.%. %(2%) %[1/2%]$"))
+    attachments={[2]=item(42,7),[7]=item(42,9)}
+    assert(m.AttachmentSubject()=="Item (16)")
+    attachments={}
+    print("Subjects passed split stacks, actual contents, overflow, per-recipient numbering, UTF-8 and sparse slots.")
 end

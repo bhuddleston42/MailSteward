@@ -61,7 +61,8 @@ local function released()
     local page = send and send.page
     if page and page == old.page and old.filledTo and page.to:GetText() == old.recipient
         and not (send.state and send.state.reply) and (page.body:GetText() or "") == ""
-        and ((page.subject:GetText() or "") == "" or page.subject:GetText() == old.subject) then
+        and ((page.subject:GetText() or "") == "" or page.subject:GetText() == old.subject
+            or ns.IsOutgoingDefault and ns.IsOutgoingDefault(page.subject)) then
         page.to:SetText("")
         if ns.FillOutgoingDefaults then ns.FillOutgoingDefaults(page) end
     end

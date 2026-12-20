@@ -1,3 +1,7 @@
+## 1.10.0
+
+- Automatic subjects show the items and quantities in each package. Split stacks are added together and multiple packages are numbered per recipient. Subjects you write are preserved.
+
 ## 1.9.0
 
 - Hover over Mail Steward to check open orders, which ones you can fill, attachments and missing items.

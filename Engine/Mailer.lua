@@ -514,11 +514,53 @@ local function waitFor(index)
     end)
 end
 
---- The subject of mails[index], numbered among the mails to the same recipient only
---- (operator, 2026-11-18): the bank alt's 1/3 next to two friends' 2/3 and 3/3 read as mail
---- missing. "Outgoing Mail 2/3" when that player gets three, plain "Outgoing Mail" when one; a
---- binding's mail adds what it carries ("Outgoing Mail: Enchanting materials"), a return
---- "returned to you". Pure.
+-- Keep the first item readable in the inbox. Count distinct items in the
+-- overflow, and total split stacks only within this envelope.
+local function contents(stacks, suffix)
+    local rows, byKey = {}, {}
+    for _, stack in ipairs(stacks) do
+        local name = stack.name or Util.LinkName(stack.link)
+        if not name or name == "" then name = stack.itemID and ("Item " .. stack.itemID) or "Item" end
+        local key = tostring(stack.itemID or "") .. "/" .. name
+        local row = byKey[key]
+        if not row then
+            row = {name = name, count = 0}
+            rows[#rows+1], byKey[key] = row, row
+        end
+        row.count = row.count + (tonumber(stack.count) or 1)
+    end
+    if #rows == 0 then return nil end
+    local function quantity(row)
+        return row.count > 1 and string.format(" (%d)", row.count) or ""
+    end
+    local function more(n)
+        return n > 0 and string.format(" +%d more", n) or ""
+    end
+    local first = rows[1]
+    local tail = quantity(first) .. more(#rows-1) .. suffix
+    if rows[2] then
+        local pair = first.name .. quantity(first) .. ", " .. rows[2].name .. quantity(rows[2]) .. more(#rows-2)
+        if #pair <= 42 and #pair + #suffix <= 64 then return pair .. suffix end
+    end
+    -- Budget in bytes so the subject fits both hosts. Back up over any
+    -- partial UTF-8 character before adding the ellipsis.
+    if #first.name + #tail <= 64 then return first.name .. tail end
+    local cut = 64 - #tail - 3
+    while cut > 0 and first.name:byte(cut+1) >= 128 and first.name:byte(cut+1) < 192 do cut = cut-1 end
+    return first.name:sub(1,cut) .. "..." .. tail
+end
+
+-- Manual drafts can have holes where the player removed an attachment.
+function Mailer.AttachmentSubject()
+    local stacks = {}
+    for i = 1, ATTACHMENTS_MAX_SEND or Mailer.PER_MAIL do
+        local name, id, _, count = call(GetSendMailItem, i)
+        if name then stacks[#stacks+1] = {name=name, itemID=id, count=count} end
+    end
+    return contents(stacks, "")
+end
+
+-- Number only envelopes addressed to the same recipient.
 function Mailer.Subject(mails, index)
     local mail = mails[index]
     -- The name as mail wants it (Util.NameKey): a bank alt saved with its realm and a binding
@@ -532,11 +574,10 @@ function Mailer.Subject(mails, index)
             if i <= index then nth = of end
         end
     end
-    local subject = Mailer.SUBJECT
-    if of > 1 then subject = string.format("%s %d/%d", subject, nth, of) end
-    local what = mail.returning and Mailer.RETURN_WHAT or mail.what
-    if what then subject = subject .. ": " .. tostring(what) end
-    return subject
+    local suffix = of > 1 and string.format(" [%d/%d]", nth, of) or ""
+    local what = mail.returning and Mailer.RETURN_WHAT or (not mail.draft and mail.what)
+    if what and #what + #suffix <= 32 then suffix = " - " .. what .. suffix end
+    return contents(mail.attached or mail.stacks or {}, suffix) or (Mailer.SUBJECT .. suffix)
 end
 
 local function sendMail(index)
@@ -587,8 +628,10 @@ local function sendMail(index)
     state.waiting = index
     ns.lastCommand = string.format("Outgoing Mail send %d/%d", index, #state.mails)
     -- Automatic follow-up mails have no body; the first letter retains text the player wrote.
-    local subject = mail.draft and mail.draft.subject or Mailer.Subject(state.mails, index)
-    if not subject or subject=="" then subject=Mailer.Subject(state.mails,index) end
+    local subject = mail.draft and mail.draft.subject
+    if not subject or subject == "" or mail.draft.autoSubject then
+        subject = Mailer.Subject(state.mails, index)
+    end
     mail.subject = subject
     if ns.CaptureOutgoingMail then ns.CaptureOutgoingMail(mail) end
     state.callingOrder = mail.draft and mail.draft.order ~= nil
