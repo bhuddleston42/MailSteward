@@ -12,6 +12,8 @@ Sale rules, send preferences and display options transfer. Recipients, routes, l
 
 ## Orders
 
+To ask an alt to make something, select their recipe in **Alt Steward → Crafting → Order item**. You can also create a task to send them the required materials you have on hand. Review the tasks under **My orders**. Use **Fill orders** at the mailbox on each character to prepare the materials or the finished item. Canceling the craft clears unsent material requests. It cannot recall sent mail.
+
 Open `/ms orders` anywhere. Shift-click an item or enter its item ID, review the quantity, and choose **Request from** your configured bank alt. In a profession window, **Request reagents** calculates the shortfall for the selected recipe and craft count using the materials in your bags. Choose a fixed required reagent and review its quantity. You can cancel a request from the same list.
 
 On the bank character, opening the bank shows how much to withdraw after allocating carried stock to the oldest requests first. In the standard or Daylight Send Mail window, choose **Fill orders**, then the requester's **Fill** button. Review the recipient and attachments and click the mail window's **Send**. Only confirmed items count. Sending 10 of 12 leaves 2 outstanding.

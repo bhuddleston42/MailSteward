@@ -128,11 +128,22 @@ function Orders.List()
     return out
 end
 
+-- A completed or canceled craft no longer needs unsent supplies.
+local function removeOrder(list,index)
+    local order=table.remove(list,index)
+    if order.kind=="craft" then
+        for i=#list,1,-1 do
+            if list[i].craftOrderID==order.id then table.remove(list,i) end
+        end
+    end
+end
+
 function Orders.Cancel(id)
     local guid = identity()
     for i, order in ipairs(records()) do
-        if order.id == id and guid and order.requesterGUID == guid then
-            table.remove(records(), i)
+        if order.id == id and guid and (order.requesterGUID == guid or
+            (order.kind=="craftSupply" and order.bankGUID==guid)) then
+            removeOrder(records(), i)
             Orders.Changed()
             return true, "Request canceled."
         end
@@ -155,7 +166,7 @@ function Orders.Confirm(id, recipient, itemID, count)
             and Util.NameKey(recipient) == Util.NameKey(order.requester) then
             local credited = math.min(count, order.remaining)
             order.remaining = order.remaining - credited
-            if order.remaining == 0 then table.remove(records(), i) end
+            if order.remaining == 0 then removeOrder(records(), i) end
             Orders.Changed()
             return credited
         end
@@ -237,6 +248,139 @@ function api.PlaceMaterialOrders(lines, expectedRequester)
     DaylightOutgoingMailDB.lastOrderID = id
     Orders.Changed()
     return true, ("Placed %d material order%s."):format(#prepared, #prepared == 1 and "" or "s")
+end
+
+-- A craft and its optional reverse shipments are reviewed and committed
+-- together. The requester remains the only author of the craft order.
+local function craftItem(id)
+    local name, _, _, _, _, _, _, _, _, _, _, _, _, binding =
+        Util.Call(C_Item and C_Item.GetItemInfo or GetItemInfo,id)
+    if not name or binding == nil then
+        Util.Call(C_Item and C_Item.RequestLoadItemDataByID,id)
+        return nil, "Waiting for item details. Try again in a moment."
+    end
+    if binding ~= 0 and binding ~= 2 and binding ~= 3 then
+        return nil, name.." cannot be ordered by mail."
+    end
+    return name
+end
+
+local function findRecipe(guid, spell)
+    local a = AltSteward
+    if not (a and a.db and a.MailRecipients and a.Inventory) then return end
+    for _, crafter in ipairs(a.MailRecipients()) do
+        if crafter.guid == guid then
+            for _, book in pairs(crafter.recipes or {}) do
+                for _, recipe in ipairs(book.items or {}) do
+                    if recipe.id == spell then return crafter, recipe end
+                end
+            end
+        end
+    end
+end
+
+function api.ReviewCraftOrder(crafterGUID, spellID, quantity)
+    local guid, name, realm, faction = identity()
+    if not guid then return nil,"Waiting for your character information." end
+    if not positive(quantity) or quantity > 999 then return nil,"Enter 1–999 items." end
+    local crafter, recipe = findRecipe(crafterGUID,spellID)
+    if not crafter or crafterGUID == guid then return nil,"Choose a mail-eligible alt who knows this recipe." end
+    local id = recipe.outputItemID or tonumber((recipe.link or ""):match("item:(%d+)"))
+    if not positive(id) then return nil,"Open this profession on the crafter to record the finished item." end
+    local output, why = craftItem(id)
+    if not output then return nil,why end
+    local status = api.MaterialStatus()
+    if status.outstanding[id] then return nil,"You already have an open order for "..output.."." end
+    local result = {crafterGUID=crafterGUID,crafter=crafter.name,requesterGUID=guid,requester=name,
+        realm=realm,faction=faction,spellID=spellID,itemID=id,name=output,quantity=quantity,
+        lines={},sendCount=0}
+    local available, incoming, mine = {}, {}, {}
+    for _,location in ipairs({"bags","bank"}) do
+        local snapshot = AltSteward.Inventory(crafter,location)
+        for _,item in ipairs(snapshot and snapshot.items or {}) do
+            if item.id and positive(item.count) and not item.bound and not item.isBound then
+                available[item.id]=(available[item.id] or 0)+item.count
+            end
+        end
+    end
+    for _,order in ipairs(records()) do
+        if order.requesterGUID==crafterGUID and order.realm==realm and order.faction==faction then
+            incoming[order.itemID]=(incoming[order.itemID] or 0)+order.remaining
+        end
+    end
+    local function free(item)
+        local reserved = status.reserved[crafterGUID]
+        return math.max(0,(available[item] or 0)-(reserved and reserved[item] or 0))
+    end
+    local yield = positive(recipe.minYield) and recipe.minYield or 1
+    result.estimated = not positive(recipe.minYield)
+    result.crafts = math.ceil(math.max(0,quantity-free(id))/yield)
+    if result.crafts == 0 then return result end
+    local amounts = {}
+    for _,slot in ipairs(recipe.reagents or {}) do
+        if not slot.ids or #slot.ids~=1 or not positive(slot.ids[1]) or not positive(slot.quantity) then
+            result.manual=true
+        else
+            local item=slot.ids[1]
+            amounts[item]=(amounts[item] or 0)+slot.quantity*result.crafts
+        end
+    end
+    if not next(amounts) then result.manual=true end
+    for _,stack in ipairs(Orders.Stock(amounts)) do
+        mine[stack.itemID]=(mine[stack.itemID] or 0)+stack.count
+    end
+    local reserved = status.reserved[guid] or {}
+    for item,need in pairs(amounts) do
+        local have=free(item)+(incoming[item] or 0)
+        local canSend=math.min(math.max(0,need-have),math.max(0,(mine[item] or 0)-(reserved[item] or 0)))
+        local title=Util.Call(C_Item and C_Item.GetItemInfo or GetItemInfo,item)
+        if canSend > 0 then
+            local valid,problem=craftItem(item)
+            if not valid and not title then return nil,problem end
+            if not valid or id==item then canSend=0 end
+        end
+        result.lines[#result.lines+1]={itemID=item,name=title or ("Item #"..item),need=need,have=have,send=canSend}
+        if canSend>0 then result.sendCount=result.sendCount+1 end
+    end
+    table.sort(result.lines,function(a,b) return a.itemID<b.itemID end)
+    return result
+end
+
+function api.PlaceCraftOrder(review, send)
+    if type(review)~="table" or type(review.lines)~="table" then return false,"Review the order first." end
+    local now,why=api.ReviewCraftOrder(review.crafterGUID,review.spellID,review.quantity)
+    if not now then return false,why end
+    local changed="The recipe or supplies changed. Review the order again."
+    for _,key in ipairs({"requesterGUID","requester","realm","faction","crafter","itemID","crafts","estimated","manual"}) do
+        if now[key]~=review[key] then return false,changed end
+    end
+    if #now.lines~=#review.lines then return false,changed end
+    for i,line in ipairs(now.lines) do
+        local old=review.lines[i]
+        if not old or old.itemID~=line.itemID or old.need~=line.need or old.have~=line.have or old.send~=line.send then
+            return false,changed
+        end
+    end
+    local orders=records()
+    local id=(DaylightOutgoingMailDB.lastOrderID or 0)+1
+    local parent=id
+    local created=Util.Now()
+    orders[#orders+1]={id=id,kind="craft",spellID=now.spellID,itemID=now.itemID,name=now.name,
+        quantity=now.quantity,remaining=now.quantity,requesterGUID=now.requesterGUID,requester=now.requester,
+        bankGUID=now.crafterGUID,bank=now.crafter,realm=now.realm,faction=now.faction,created=created}
+    if send==true then
+        for _,line in ipairs(now.lines) do
+            if line.send>0 then
+                id=id+1
+                orders[#orders+1]={id=id,kind="craftSupply",craftOrderID=parent,itemID=line.itemID,name=line.name,
+                    quantity=line.send,remaining=line.send,requesterGUID=now.crafterGUID,requester=now.crafter,
+                    bankGUID=now.requesterGUID,bank=now.requester,realm=now.realm,faction=now.faction,created=created}
+            end
+        end
+    end
+    DaylightOutgoingMailDB.lastOrderID=id
+    Orders.Changed()
+    return true,("Ordered %d × %s from %s."):format(now.quantity,now.name,now.crafter)
 end
 
 function Orders.ShoppingNeeds()

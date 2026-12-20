@@ -97,7 +97,9 @@ function Orders.Prepare(id)
     local page = send.page
     local order = find(id)
     if not order then return false, "Check the order and its recipient again." end
-    if order.carried < 1 then return false, "Withdraw the requested items at the bank first." end
+    if order.carried < 1 then
+        return false, order.kind=="craft" and "Craft the requested item first." or "Withdraw the requested items at the bank first."
+    end
     local draft, problem = ns.ReadOutgoingDraft()
     if not draft then return false, problem end
     local function authored(key)

@@ -6,3 +6,4 @@ lua5.1 tests/check-send-guard.lua .
 lua5.1 tests/check-send-refresh.lua .
 lua5.1 tests/check-host.lua .
 lua5.1 tests/check-order-ui.lua .
+lua5.1 tests/check-craft-orders.lua .

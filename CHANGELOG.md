@@ -1,3 +1,7 @@
+## 1.11.0
+
+- Alt Steward can place a craft order and optional material requests in the opposite direction. Completing or canceling the craft clears its unsent material requests.
+
 ## 1.10.0
 
 - Automatic subjects show the items and quantities in each package. Split stacks are added together and multiple packages are numbered per recipient. Subjects you write are preserved.

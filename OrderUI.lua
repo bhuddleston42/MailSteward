@@ -102,14 +102,18 @@ local function request()
     panel.message:SetText(message or "")
 end
 
+local function placed(row)
+    return row.mine or (row.kind=="craftSupply" and row.fulfiller)
+end
+
 local function act(button)
     local row = button.order
     if not row then return end
-    if row.mine and (mode == "manage" or mode == "mine") then
+    if placed(row) and (mode == "manage" or mode == "mine") then
         if confirmID ~= row.id then
             confirmID = row.id
             refresh()
-            panel.message:SetText("Click Confirm cancellation to remove this request.")
+            panel.message:SetText(row.kind=="craft" and "Cancel this order and its unsent material requests?" or "Click Confirm cancellation to remove this request.")
             return
         end
         confirmID = nil
@@ -133,7 +137,7 @@ refresh = function()
     for _, row in ipairs(Orders.List()) do
         if row.fulfiller and row.kind == "shopping" then hasShopping = true end
         if mode == "mine" then
-            if row.mine then rows[#rows+1] = row end
+            if placed(row) then rows[#rows+1] = row end
         elseif row.fulfiller or (mode == "manage" and row.mine) then
             rows[#rows+1] = row
         end
@@ -175,12 +179,20 @@ refresh = function()
             local action
             if shopping then
                 line.info:SetText("Requested for delivery by mail")
-            elseif row.mine then
-                line.info:SetText(("%s%s · %d of %d remaining"):format(row.kind == "shopping" and "Shop via " or "From ", row.bank, row.remaining, row.quantity))
+            elseif placed(row) and mode ~= "mail" and mode ~= "bank" then
+                local source = row.kind=="shopping" and "Shop via " or row.kind=="craft" and "Craft by " or "From "
+                if row.fulfiller then
+                    line.info:SetText(("Send to %s · %d in bags"):format(row.requester,row.carried))
+                else
+                    line.info:SetText(("%s%s · %d of %d left"):format(source,row.bank,row.remaining,row.quantity))
+                end
                 action = confirmID == row.id and "Confirm cancellation" or "Cancel request"
             else
                 local progress = row.staged > 0 and ("%d attached · %d in bags"):format(row.staged, row.carried)
                     or ("%d in bags · Withdraw %d"):format(row.carried, row.withdraw)
+                if row.kind=="craft" and row.withdraw>0 then
+                    progress = ("Craft %d · %d ready"):format(row.withdraw,row.carried+row.staged)
+                end
                 line.info:SetText(row.requester .. (row.kind == "shopping" and " · Shopping · " or " · ") .. progress)
                 if mode == "mail" then action = "Fill " .. row.requester .. "'s order" end
             end
