@@ -200,10 +200,36 @@ ns.Util.LinkName=function(link)return link end
 ns.ItemTreeAdvice=function()return ""end
 ns.Bags.Evaluate=function()return {settings={},mail={{itemID=2589,link="Linen Cloth",icon=1,slots={{bag=0,slot=1,count=20}},result={route="bank",reason="Bank"}}}}end
 ns.Mailer.Stopping=function()return false end;ns.Mailer.Status=function()return ""end
+MailStewardOrderAPI={}
+ns.Util.NameKey=function(s) return s and s:lower() end
+local changed
+ns.Bags.InputsChanged=function(why,lazy) changed=lazy and why end
 module("Options.lua");module("Panel.lua")
+do
+    local evaluate,previous,n=ns.Bags.Evaluate,bank,#calls
+    ns.Bags.Evaluate=function(settings,reuse)
+        check(reuse==true,"an errand query reuses decisions without triggering another bag scan")
+        return evaluate()
+    end
+    local query=MailStewardOrderAPI.OutgoingSuggestions
+    local rows=query()
+    check(#rows==1 and rows[1].recipient==bank and rows[1].itemID==2589 and rows[1].count==20 and rows[1].bag==0 and rows[1].slot==1,"outgoing route available away from the mailbox")
+    rows[1].recipient="Elsewhere"
+    check(query()[1].recipient==bank and #calls==n and bankWrites==1,"read-only suggestions")
+    bank="player example";check(#query()==0,"no self mail")
+    bank=nil;check(#query()==0,"no unspecified recipient")
+    bank,ns.Bags.Evaluate=previous,evaluate
+end
 event("MAIL_SHOW");drain()
 check(DaylightOutgoingMailPanel and DaylightOutgoingMailPanel:IsVisible() and DaylightOutgoingMailPanel.parent==MailFrame,"actual review panel opens beside the native mailbox without Daylight")
 check(DaylightOutgoingMailPanel.rows[1].row.to=="Example Bank" and DaylightOutgoingMailPanel.rows[1].check:GetText():find('[X]',1,true),"eligible native row retains default selection")
+do
+    local pick=DaylightOutgoingMailPanel.rows[1]
+    pick:GetScript("OnClick")(pick)
+    check(changed=="outgoing selection" and #MailStewardOrderAPI.OutgoingSuggestions()==0,"unchecked mail is removed from suggestions")
+    pick:GetScript("OnClick")(pick)
+    check(#MailStewardOrderAPI.OutgoingSuggestions()==1,"reselected stack returns")
+end
 do
     local panel,launcher=DaylightOutgoingMailPanel
     for _,w in ipairs(created) do

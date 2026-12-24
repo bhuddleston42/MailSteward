@@ -4,6 +4,14 @@ Review what to send to your bank alt or profession contacts from your Send Mail 
 
 ![Requesting 12 Linen Cloth from a bank alt](https://media.forgecdn.net/attachments/2350/939/mail-steward-linen-png.png)
 
+## See deliveries before you reach the mailbox
+
+[Errand Steward](https://github.com/bhuddleston42/ErrandSteward) shows who needs what as soon as you get to town. In this Stormwind run, eight Small Eggs are ready for Bardun. Baravelle’s orders still need cloth from the bank. Click either stop for directions.
+
+![Errand Steward in Stormwind with new mail, a delivery for Bardun and two bank withdrawals for Baravelle](https://raw.githubusercontent.com/bhuddleston42/ErrandSteward/main/assets/stormwind.png)
+
+Hover a delivery to see the stacks and why they were suggested. Uncheck a stack in Mail Steward to leave it out. With Alt Steward, your last bank count helps distinguish what to withdraw from what you still need to buy. You review and send every letter yourself.
+
 ## Named settings profiles
 
 Open **Profiles** to save sale rules, send preferences and display options. Each character starts with a separate profile. Choose a profile under **Current profile** to share future edits. **Copy from** replaces the active settings once. Use **Save as** first if you want a separate copy. Switching profiles takes effect in game.

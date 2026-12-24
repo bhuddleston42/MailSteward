@@ -45,17 +45,16 @@ local function stackIdentity(item,slot)
     return table.concat({slot.bag,slot.slot,item.itemID,item.link or "",slot.count},"\031")
 end
 
-local function scan()
-    local result, bank = ns.Bags.Evaluate(), ns.Config.BankAlt()
-    local list = {}
-    waitingForAdvice = false
+local function scan(readOnly)
+    local result, bank = ns.Bags.Evaluate(nil, readOnly), ns.Config.BankAlt()
+    local list, pending = {}, false
     for _, item in ipairs(result.mail) do
         local r = item.result
         local to = r.to or bank
         for _, s in ipairs(item.slots) do
             local advice=ns.ItemTreeAdvice(item.itemID,item.link,{bag=s.bag,slot=s.slot,count=s.count,item=item})
             if advice == "ItemTree loading" or advice == "Shared evaluation loading" then
-                waitingForAdvice = true
+                pending = true
             elseif advice == "" then
                 local u=r.altUpgrade or r.altBagUpgrade
                 local reason = (u and u.kind=="material" and "Materials for "..u.name) or (u and u.kind=="recipe" and "Learn recipe") or (u and u.kind=="equipment" and (u.slotName or "Equipment").." upgrade")
@@ -74,6 +73,7 @@ local function scan()
         if a.slot.bag ~= b.slot.bag then return a.slot.bag < b.slot.bag end
         return a.slot.slot < b.slot.slot
     end)
+    if not readOnly then waitingForAdvice = pending end
     return list, bank, result.settings, result
 end
 
@@ -126,6 +126,25 @@ end
 
 local function selected(row)
     return row.to ~= nil and not excluded[row.stackKey]
+end
+
+-- Expose copies of the same eligible stacks used in the outgoing review.
+-- No preview selection changes, attachments, drafts or send operations.
+if MailStewardOrderAPI then
+    function MailStewardOrderAPI.OutgoingSuggestions()
+        local result={}
+        local me=ns.Util.NameKey(ns.PlayerName())
+        for _,row in ipairs((scan(true))) do
+            local recipient=ns.Util.NameKey(row.to)
+            if selected(row) and recipient and recipient~=me then
+                local item,s=row.item,row.slot
+                result[#result+1]={bag=s.bag,slot=s.slot,itemID=item.itemID,link=item.link,
+                    count=s.count,recipient=row.to,reason=row.reason}
+            end
+        end
+        return result
+    end
+    MailStewardOrderAPI.OnOutgoingChanged=ns.Bags.OnInputsChanged
 end
 
 -- Derive the draft from the entire review, including rows on other pages.
@@ -331,6 +350,7 @@ end
 
 local function pick(row)
     excluded[row.stackKey] = selected(row) or nil
+    ns.Bags.InputsChanged("outgoing selection",true)
     note = nil
     render()
 end

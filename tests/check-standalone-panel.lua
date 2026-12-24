@@ -76,7 +76,7 @@ local events, sent = {}, {}
 local ns = {
     Features={On=function() return true end},
     Util={LinkName=function(s) return s end,Call=function(fn,...)if fn then return fn(...)end end}, Config={BankAlt=function() return bank end},
-    Bags={Evaluate=function() return data end, OnInputsChanged=noop,
+    Bags={Evaluate=function() return data end, OnInputsChanged=noop, InputsChanged=noop,
         Part=function(it,slots,result)
             local n=0; for _,s in ipairs(slots) do n=n+s.count end
             return {itemID=it.itemID,slots=slots,count=n,stacks=#slots,result=result}

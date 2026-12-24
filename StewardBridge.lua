@@ -24,7 +24,7 @@ local function exact(id,link,slot)
     local row=bs.bySlot and bs.bySlot[slot.bag..":"..slot.slot]
     if row and row.item.id==id and row.item.link==link and row.item.count==slot.count then return row end
 end
-function ns.PrepareStewardMail()
+function ns.PrepareStewardMail(reuseDecisions)
     local bs=steward()
     ready=bs~=nil
     if AltSteward and AltSteward~=watchedRoster and AltSteward.SetCharacterHidden and hooksecurefunc then
@@ -35,7 +35,8 @@ function ns.PrepareStewardMail()
         watchedSteward=bs
         hooksecurefunc(bs,"SetAltBagExcluded",function() ns.Bags.InputsChanged("Alt mail choice",false) end)
     end
-    if bs then bs.Scan() end
+    -- A reader responding to a Bag Steward scan must never trigger another scan.
+    if bs and not reuseDecisions then bs.Scan() end
 end
 
 -- Keep whole-stack decisions intact when a grouped item contains a carried

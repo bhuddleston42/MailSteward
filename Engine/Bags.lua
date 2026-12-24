@@ -575,8 +575,8 @@ end
 --- another character mailed this one go back to them (route "return"), whatever the rule says, except
 --- hard keeps. Returns { settings, priced, source, routes, mail = {items}, keep = {items},
 --- unmailable = {items} (soulbound / quest / conjured: never listed in the window), totals, locked }.
-function Bags.Evaluate(settings)
-    if ns.PrepareStewardMail then ns.PrepareStewardMail() end
+function Bags.Evaluate(settings, reuseDecisions)
+    if ns.PrepareStewardMail then ns.PrepareStewardMail(reuseDecisions) end
     settings = Bags.PrepareSettings(settings or Bags.CurrentSettings())
     local ctx = scanContext(settings)
     local result, stacksTo = newResult(ctx), {}
