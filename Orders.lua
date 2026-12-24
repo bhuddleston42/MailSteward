@@ -75,6 +75,21 @@ local function belongs(order, guid, name, realm, faction)
         and Util.NameKey(order.bank) == Util.NameKey(name)
 end
 
+-- A requester is a delivery destination, even when the player fills the
+-- letter by hand. This is only for the post-send bank suggestion.
+function Orders.IsOrderRecipient(recipient)
+    local guid, name, realm, faction = identity()
+    local key = Util.NameKey(recipient)
+    if not guid or not key then return false end
+    if Orders.DeliveryRecipient and Util.NameKey(Orders.DeliveryRecipient())==key then return true end
+    for _, order in ipairs(records()) do
+        if belongs(order, guid, name, realm, faction) and Util.NameKey(order.requester)==key then
+            return true
+        end
+    end
+    return false
+end
+
 function Orders.Count()
     local guid, name, realm, faction = identity()
     local count = 0

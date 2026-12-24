@@ -93,26 +93,32 @@ local flags={}
 ItemTreeAPI={IsReady=function() return not flags.loading end,GetItemFacts=function(id) return {keep={marked=flags[id]}} end}
 ns.DaylightSendTab=function() return true end
 local m=ns.Mailer
-local function take(i,allow)
+local function take(i)
   local r=inv[i]
-  return {itemID=r.itemID,link=r.hyperlink,slots={{bag=0,slot=i,count=r.stackCount}}, result={action="mail",postage=30},stacks=1,count=r.stackCount,allowItemTreeKeep=allow}
+  return {itemID=r.itemID,link=r.hyperlink,slots={{bag=0,slot=i,count=r.stackCount}}, result={action="mail",postage=30},stacks=1,count=r.stackCount}
 end
-local function start(allow) return m.Start({take(3,allow)},"Banker",ns.Config.Values()) end
+local function start() return m.Start({take(3)},"Banker",ns.Config.Values()) end
 flags[303]=true
-assert(start()); drain(); assert(sent==0 and not m.Busy())
-assert(start(true)); assert(#attachments==1); drain(); assert(sent==1 and m.Busy())
+assert(start()); assert(#attachments==1); drain(); assert(sent==1 and m.Busy())
 attachments={}; ns.Fire("MAIL_SEND_SUCCESS"); drain()
 assert(not m.Busy() and m.Receipt().sent==1)
 flags[303]=nil
 assert(start()); attachments[1] = inv[1]; drain()
 assert(sent==1 and not m.Busy() and attachments[1].itemID==301)
 attachments={}
-assert(start()); flags[303]=true; drain()
-assert(sent==1 and not m.Busy() and #attachments==0)
-flags[303]=nil
-assert(start()); flags.loading=true; drain()
-assert(sent==1 and not m.Busy() and #attachments==0)
-flags.loading=false
+do
+    local savedSend=SendMail
+    local approved=0
+    SendMail=function(to) assert(to=="Banker");approved=approved+1 end
+    for _,key in ipairs({303,"loading"}) do
+        assert(start()); flags[key]=true; drain()
+        assert(m.Busy() and #attachments==1,"advice cannot cancel attached mail")
+        attachments={};ns.Fire("MAIL_SEND_SUCCESS");drain()
+        flags[key]=nil
+    end
+    assert(approved==2)
+    SendMail=savedSend
+end
 assert(start())
 ns.OutgoingDraftHasText=function() return true end
 drain(); assert(sent==1 and not m.Busy() and #attachments==1)
@@ -247,11 +253,31 @@ complete();drain()
 assert(outgoing[2].to=="Other Alt" and outgoing[2].count==1 and outgoing[2].subject:find("Profession materials"))
 complete();assert(not m.Busy())
 
--- A selected stack may become protected; never discard the player's draft on stop.
+-- A new suggestion cannot veto a selected stack added to a draft.
 prepare(1)
 draft=assert(ns.ReadOutgoingDraft());assert(m.Start({take(1)},"Banker Kal",ns.Config.Values(),draft))
 flags[901]=true;drain()
-assert(#outgoing==0 and not m.Busy() and #attachments==2 and page.subject:GetText()=="Linen Cloth")
+assert(#outgoing==1 and m.Busy() and #attachments==2)
+complete()
+do
+    prepare(0)
+    inv={item(3173,12),item(6889,6)}
+    local chosen={take(1),take(2)}
+    for i,it in ipairs(chosen) do
+        it.result.route="bank"
+        it.sharedRows={{verdict="Bank",item={id=it.itemID,link=it.link,bag=0,slot=i,count=it.count}}}
+    end
+    BagSteward={initialized=true,db={},char={ignored={},banked={},releasedKeeps={}},bySlot={},
+        Copy=function(i)return i end,ReadCarriedItems=function()return {}end,BuildSupplyContext=function()end,
+        EvaluateUsingProvider=function()return {verdict="Keep"}end}
+    assert(m.Start(chosen,"Banker Kal",ns.Config.Values(),assert(ns.ReadOutgoingDraft())))
+    assert(#attachments==2 and #outgoing==0)
+    drain()
+    assert(#outgoing==1 and outgoing[1].to=="Banker Kal" and outgoing[1].count==2,"send reviewed Bear Meat and Small Egg once")
+    complete()
+    assert(not m.Busy() and m.Receipt().stacks==2)
+    BagSteward=nil
+end
 flags={}
 prepare(1)
 flags[801]=true -- manually attached Keep is an explicit choice, not automatic advice
@@ -474,6 +500,7 @@ do
         assert(loadfile((arg[1] or ".").."/"..file..".lua"))("DaylightOutgoingMail",ns)
     end
     local actor = "Baruisa Kal"
+    local requester = actor
     UnitGUID = function() return "Player-"..actor end
     ns.Characters.Current = function() return actor, "Realm", "Alliance" end
     ns.Config.BankAlt = function() return "Barbank Kal" end
@@ -594,8 +621,13 @@ do
     assert(m.PendingOrder() and o.List()[1].remaining==2)
     send.Send();assert(#outgoing==6)
     assert(outgoing[6].subject=="Item 2589 (2)")
+    local delivery
+    ns.On("MAIL_SEND_SUCCESS",function()
+        if delivery==nil then delivery=o.IsOrderRecipient(requester) end
+    end)
     complete();ns.Fire("MAIL_SEND_SUCCESS")
     assert(#o.List()==0 and not o.DraftActive())
+    assert(delivery and not o.IsOrderRecipient(requester),"suppress bank question through the last receipt only")
     assert(#errors==0,table.concat(errors,", "))
     print("Orders passed protected drafts, exact splits, edits, stop, cancellation, failed send, retry, partial and late confirmation.")
 end

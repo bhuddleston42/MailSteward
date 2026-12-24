@@ -198,12 +198,31 @@ assert(sent[1].draft.to=="Anne" and sent[1].draft.subject=="Outgoing Mail")
 assert(#sent==1 and #sent[1].items==1 and sent[1].items[1].slots[1].slot==2)
 assert(sent[1].items[1].result.postage==30 and a.result.postage==60)
 assert(sent[1].settings==data.settings)
--- Revalidate the selection if advice changes before a bag refresh.
+-- Changing a recommendation during the click cannot cancel the selection.
 local originalAdvice=ns.ItemTreeAdvice
 ns.ItemTreeAdvice=function() return "Bag Steward: Keep" end
 click(f.send)
-assert(#sent==1 and not f.send.enabled and not f.rows[1]:IsVisible())
+assert(#sent==2 and #sent[2].items==1 and sent[2].items[1].slots[1].slot==2)
+table.remove(sent)
 ns.ItemTreeAdvice=function() return "" end
+do
+    local all=data.mail
+    data.mail={b}
+    resetVisit()
+    local revised=item(2,nil,{{bag=0,slot=3,count=3}})
+    revised.result={action="keep",shared=true}
+    data.mail,data.keep={},{revised}
+    click(f.send)
+    assert(#sent==2 and sent[2].alt==bank and sent[2].items[1].itemID==2,"a bank selection remains valid after Bag Steward moves it to Keep")
+    table.remove(sent)
+    data.mail,data.keep={b},nil
+    resetVisit()
+    revised.result.altMailExcluded=true
+    data.mail,data.keep={},{revised}
+    click(f.send)
+    assert(#sent==1,"an explicit removal from alt mail still cancels the old selection")
+    data.mail,data.keep=all,nil
+end
 resetVisit()
 bank="Changed"; click(f.send)
 assert(#sent==1 and f.status.value:find("changed"))
@@ -253,6 +272,12 @@ bank="Banker Kal";resetVisit();pane.to:SetText(bank);pane.subject:SetText("Linen
 for i=1,4 do draft[i]={name="Linen Cloth",id=2589,count=20,link="|cffffffff|Hitem:2589:0|h[Linen Cloth]|h|r"}end
 events.MAIL_SEND_INFO_UPDATE()
 assert(f.send.text.value:find("Send draft +",1,true) and f.status.value:find("4 attached",1,true))
+local unchecked={}
+for _,row in ipairs(f.rows) do
+    if row:IsVisible() and row.row and checked(row) then unchecked[#unchecked+1]=row;click(row) end
+end
+assert(not f.send.enabled and f.status.value:find("Use Send in the mail window",1,true) and not f.send.text.value:find("draft + 0",1,true))
+for _,row in ipairs(unchecked) do click(row) end
 click(f.send)
 assert(#sent[#sent].draft.stacks==4 and sent[#sent].draft.to==bank and pane.body:GetText()=="My letter")
 for i=1,4 do draft[i]=nil end

@@ -4,6 +4,12 @@
 local _, ns = ...
 local Orders, Mailer = ns.Orders, ns.Mailer
 local active
+-- A host may update recent recipients after Confirm removed the final order
+-- in this very MAIL_SEND_SUCCESS dispatch.
+local delivered
+function Orders.DeliveryRecipient()
+    return delivered and delivered.recipient
+end
 
 local function find(id)
     for _, row in ipairs(Orders.List()) do
@@ -183,6 +189,8 @@ Mailer.OnMailSent(function(mail)
     local token = ticket.token
     if active == token then active = nil end
     if mail.to == token.recipient and amount(mail.attached, token.itemID) == ticket.count then
+        delivered = token
+        C_Timer.After(0,function() if delivered==token then delivered=nil end end)
         Orders.Confirm(token.id, mail.to, token.itemID, ticket.count)
     end
 end)

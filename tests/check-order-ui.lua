@@ -4,6 +4,8 @@ local function node(parent)
     local f={parent=parent,shown=true,hooks={},value=""}
     function f:SetScript(key,fn) self.hooks[key]=fn end
     function f:HookScript(key,fn) self.hooks[key]=fn end
+    function f:SetHighlightTexture(path) self.highlight=path end
+    function f:EnableMouse(value) self.mouse=value end
     function f:SetShown(value) self.shown=value end
     function f:Hide() self.shown=false end
     function f:Show() self.shown=true end
@@ -156,14 +158,33 @@ f.rows[1].action:click()
 assert(cancelled==94 and f.summary.value=="No open orders")
 here=true
 rows={{id=92,itemID=2589,name="Linen Cloth",requester="Baruisa Kal",fulfiller=true,remaining=12,quantity=12,carried=4,withdraw=8,staged=0}}
+local moves=0
+function ns.Orders.BankOptions(list)
+    local r=list[1]
+    r.take=r.withdraw
+    r.bankLabel=r.take>0 and "Withdraw "..r.take or "Covered"
+end
+function ns.Orders.Withdraw(row,notify)
+    assert(row.id==92 and row.take==8)
+    moves=moves+1
+    notify("Moved.")
+end
+function ns.Orders.StopWithdrawal() end
 events.BANKFRAME_OPENED()
-assert(f:IsShown() and not f.entry:IsShown() and f.rows[1].info.value:find("Withdraw 8",1,true))
-assert(not f.rows[1].action:IsShown() and not prepared)
+assert(f:IsShown() and not f.entry:IsShown() and f.rows[1].info.value:find("8 short",1,true))
+assert(f.rows[1].action.text.value=="Withdraw 8" and f.rows[1].mouse and not prepared and moves==0)
+f.rows[1]:click()
+assert(moves==1 and f.message.value=="Moved.")
+f.rows[1].action:click()
+assert(moves==2)
 rows[1].carried,rows[1].withdraw=12,0
 events.BAG_UPDATE_DELAYED()
-assert(f.rows[1].info.value:find("Withdraw 0",1,true))
+assert(f.rows[1].info.value:find("Ready to mail",1,true) and f.rows[1].action.text.value=="Covered")
+assert(f.rows[1].action.disabled and not f.rows[1].mouse and moves==2)
 events.BANKFRAME_CLOSED()
 assert(not f:IsShown())
+f.rows[1].hooks.OnClick(f.rows[1])
+assert(moves==2)
 ns.Orders.Show(true)
 assert(f.rows[1].action.text.value=="Fill Baruisa Kal's order" and not prepared)
 f.rows[1].action:click()

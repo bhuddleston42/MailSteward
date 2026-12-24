@@ -273,6 +273,25 @@ local function create()
     frame:SetBackdropBorderColor(0.31, 0.36, 0.42, 1)
     text(frame, "Mail Steward", 16, 12, "title")
     if ns.ShowProfiles then button(frame,"Profiles",237,8,93,ns.ShowProfiles) end
+    if ns.ShowWhatsNew then
+        local gift=CreateFrame("Button",nil,frame)
+        gift:SetPoint("TOPLEFT",205,-8)
+        gift:SetSize(24,24)
+        gift:SetNormalTexture("Interface\\Icons\\INV_Misc_Gift_01")
+        gift:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
+        gift:SetScript("OnEnter",function(self)
+            GameTooltip:SetOwner(self,"ANCHOR_TOP")
+            GameTooltip:SetText("What's New")
+            GameTooltip:Show()
+        end)
+        gift:SetScript("OnLeave",function(self)
+            if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
+        gift:SetScript("OnClick",function()
+            GameTooltip:Hide()
+            ns.ShowWhatsNew()
+        end)
+    end
     ns.RefreshProfileSettings=function()
         if frame:IsShown() and render.Settings then render.Settings() end
     end

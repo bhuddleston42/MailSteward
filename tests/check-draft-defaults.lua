@@ -167,6 +167,11 @@ ns.rememberingOutgoingBatch=true;send.Remember("Late Batch Recipient");ns.rememb
 send.state.reply=1;send.Remember("Reply Recipient");send.state.reply=nil
 send.Remember("My Character");send.Remember(bank)
 check(popupCount==countBefore and bank=="User Chosen Bank","batch bookkeeping, replies, self and existing bank do not propose new bank settings")
+ns.Orders={IsOrderRecipient=function(name)return name=="Order Recipient" end}
+send.Remember("Order Recipient")
+check(popupCount==countBefore and bank=="User Chosen Bank","delivering an order never asks to change bankers")
+send.Remember("Different Character")
+check(popupCount==countBefore+1 and bank=="User Chosen Bank","other manual recipients remain independent")
 pane.to:UserText("My Character");continued=0
 check(mismatch() and continued==0 and bank=="User Chosen Bank","an invalid self-recipient mismatch cannot silently send using the bank instead")
 print("Passed "..checks.." draft-default and explicit bank-recipient confirmation checks.")

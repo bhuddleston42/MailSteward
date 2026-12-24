@@ -319,8 +319,9 @@ local function canMailStack(stack,recipient,staged,attached)
         local ok,valid,why=pcall(validate,stack,recipient,staged,attached)
         return ok and valid==true,why or "The upgrade could not be confirmed."
     end
-    local advice = ns.ItemTreeAdvice(stack.itemID, stack.link, stack)
-    return advice == "" or (ns.IsKeepAdvice(advice) and stack.item and stack.item.allowItemTreeKeep == true), advice
+    -- The player approved these stacks. Moving them to the composer changes
+    -- the supplies left in bags, so never rerun recommendation logic here.
+    return true
 end
 
 function Mailer.StillThere(stack,recipient)
@@ -599,8 +600,7 @@ local function sendMail(index)
     -- 2026-11-14): its ammo stays. Give everything back and send nothing more.
     local fires = ns.Ammo.Equipped()
     for _, stack in ipairs(mail.attached) do
-        -- Already attached stacks are an explicit manual choice. Advice still
-        -- protects newly selected bag stacks, including the final recheck.
+        -- Check owned attachments and delivery constraints, not sale or keep advice.
         if not stack.manualDraft then
             local allowed, advice = canMailStack(stack,mail.to,true,mail.attached)
             if not allowed then return Mailer.Stop(advice) end

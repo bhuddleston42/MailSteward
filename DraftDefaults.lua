@@ -212,6 +212,7 @@ local function install()
     -- a different successful manual recipient as the bank alt; never infer consent.
     hooksecurefunc(send, "Remember", function(name)
         if not ns.Mailer.Busy() and not ns.rememberingOutgoingBatch
+            and not (ns.Orders and ns.Orders.IsOrderRecipient and ns.Orders.IsOrderRecipient(name))
             and not (send.state and send.state.reply) and not (mail.Window and mail.Window.replyTo) then
             askBank(name,false)
         end

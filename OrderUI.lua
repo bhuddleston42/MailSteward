@@ -2,7 +2,7 @@ local _, ns = ...
 local Orders, UI, call = ns.Orders, ns.UI, ns.Util.Call
 local panel, mode, recipe, page, confirmID
 local refresh
-local auctionLink
+local auctionLink, atBank
 local PAGE = 5
 
 local function nameOf(id)
@@ -120,6 +120,13 @@ local function act(button)
         local _, message = Orders.Cancel(row.id)
         refresh()
         panel.message:SetText(message or "")
+    elseif mode == "bank" and atBank and panel:IsShown() and row.fulfiller and row.take>0 then
+        panel.message:SetText("")
+        Orders.Withdraw(row, function(message)
+            refresh()
+            panel.message:SetText(message)
+        end)
+        refresh()
     elseif row.fulfiller and mode == "mail" then
         local ok, message = Orders.Prepare(row.id)
         if ok then
@@ -142,6 +149,7 @@ refresh = function()
             rows[#rows+1] = row
         end
     end
+    if mode == "bank" and atBank then Orders.BankOptions(rows) end
     if shopping then rows, bankKnown = Orders.ShoppingNeeds() end
     local bank = ns.Config.BankAlt()
     panel.bank = bank
@@ -179,7 +187,12 @@ refresh = function()
             local action
             if shopping then
                 line.info:SetText("Requested for delivery by mail")
-            elseif placed(row) and mode ~= "mail" and mode ~= "bank" then
+            elseif mode == "bank" then
+                local ready = row.carried+row.staged
+                local status = row.withdraw==0 and "Ready to mail" or ("%d in bags · %d short"):format(ready,row.withdraw)
+                line.info:SetText(row.requester.." · "..status)
+                action = row.bankLabel
+            elseif placed(row) and mode ~= "mail" then
                 local source = row.kind=="shopping" and "Shop via " or row.kind=="craft" and "Craft by " or "From "
                 if row.fulfiller then
                     line.info:SetText(("Send to %s · %d in bags"):format(row.requester,row.carried))
@@ -189,7 +202,8 @@ refresh = function()
                 action = confirmID == row.id and "Confirm cancellation" or "Cancel request"
             else
                 local progress = row.staged > 0 and ("%d attached · %d in bags"):format(row.staged, row.carried)
-                    or ("%d in bags · Withdraw %d"):format(row.carried, row.withdraw)
+                    or (row.withdraw==0 and ("%d in bags · Ready"):format(row.carried)
+                        or ("%d in bags · Withdraw %d"):format(row.carried, row.withdraw))
                 if row.kind=="craft" and row.withdraw>0 then
                     progress = ("Craft %d · %d ready"):format(row.withdraw,row.carried+row.staged)
                 end
@@ -198,7 +212,8 @@ refresh = function()
             end
             line.action:SetShown(action ~= nil)
             line.action.text:SetText(action or "")
-            line.action.SetOff(mode == "mail" and row.carried == 0)
+            line.action.SetOff(mode == "mail" and row.carried == 0 or mode == "bank" and row.take == 0)
+            line:EnableMouse(mode == "bank" and row.take > 0)
         end
     end
 end
@@ -249,6 +264,7 @@ end
 local function build()
     local f = CreateFrame("Frame", "MailStewardOrders", UIParent, "BackdropTemplate")
     panel = f
+    f:HookScript("OnHide",function() if mode=="bank" then Orders.StopWithdrawal() end end)
     f:Hide()
     f:SetWidth(592)
     f:SetFrameStrata("DIALOG")
@@ -265,7 +281,7 @@ local function build()
     f.heading = label(f, "title", 16, 12, 522)
     UI.Close(f, function() f:Hide() end):SetPoint("TOPRIGHT",-8,-8)
     f.shopping = button(f, "AH shopping list", 137, function()
-        if mode == "shopping" then Orders.Show(false) else Orders.ShowShopping() end
+        if mode == "shopping" then Orders.Show() else Orders.ShowShopping() end
     end)
     f.shopping:SetPoint("TOPRIGHT",-36,-9)
     f.export = button(f, "Save to Auctionator", 143, function()
@@ -307,7 +323,11 @@ local function build()
     f.summary:SetPoint("BOTTOMLEFT",f.list,"TOPLEFT",0,7)
     f.rows = {}
     for i=1,PAGE do
-        local line = CreateFrame("Frame",nil,f.list)
+        local line = CreateFrame("Button",nil,f.list)
+        line:SetScript("OnClick",function(self)
+            if mode=="bank" then act(self.action) end
+        end)
+        line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
         line:SetPoint("TOPLEFT",0,-(i-1)*48)
         line:SetSize(560,48)
         line.icon = line:CreateTexture(nil,"ARTWORK")
@@ -340,6 +360,7 @@ end
 
 local function open(kind, selected, crafts)
     if not panel then build() end
+    if mode=="bank" then Orders.StopWithdrawal() end
     mode, recipe, page, confirmID = kind, selected, 1, nil
     panel:ClearAllPoints()
     panel:SetPoint("CENTER", UIParent, "CENTER", kind == "bank" and 235 or 0, 0)
@@ -372,7 +393,7 @@ local function open(kind, selected, crafts)
     panel:Raise()
 end
 
-function Orders.Show(mailbox) open(mailbox and "mail" or "manage") end
+function Orders.Show(mailbox) open(mailbox and "mail" or atBank and "bank" or "manage") end
 function Orders.ShowShopping() open("shopping") end
 
 function MailStewardOrderAPI.ShowMyOrders()
@@ -435,11 +456,17 @@ ns.On("PLAYER_ENTERING_WORLD",function()
 end)
 ns.On("TRADE_SKILL_SHOW",function() C_Timer.After(0,attach) end)
 ns.On("BANKFRAME_OPENED",function()
+    atBank = true
     for _, row in ipairs(Orders.List()) do
         if row.fulfiller then open("bank");return end
     end
 end)
-ns.On("BANKFRAME_CLOSED",function() if mode == "bank" then panel:Hide() end end)
+ns.On("BANKFRAME_CLOSED",function()
+    atBank = false
+    Orders.StopWithdrawal()
+    if mode == "bank" then panel:Hide() end
+end)
+ns.On("PLAYERBANKSLOTS_CHANGED",function() if atBank and mode=="bank" then refresh() end end)
 ns.On("AUCTION_HOUSE_SHOW",function()
     for _, row in ipairs(Orders.List()) do
         if row.fulfiller and row.kind == "shopping" then

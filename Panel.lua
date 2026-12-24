@@ -41,6 +41,10 @@ function ns.OutgoingDraftHasText()
     return false
 end
 
+local function stackIdentity(item,slot)
+    return table.concat({slot.bag,slot.slot,item.itemID,item.link or "",slot.count},"\031")
+end
+
 local function scan()
     local result, bank = ns.Bags.Evaluate(), ns.Config.BankAlt()
     local list = {}
@@ -56,7 +60,7 @@ local function scan()
                 local u=r.altUpgrade or r.altBagUpgrade
                 local reason = (u and u.kind=="material" and "Materials for "..u.name) or (u and u.kind=="recipe" and "Learn recipe") or (u and u.kind=="equipment" and (u.slotName or "Equipment").." upgrade")
                     or (u and ("Bag upgrade (+"..(u.capacity-u.size)..")")) or r.what or reasons[r.route] or r.reason or "Mail"
-                local stackKey=table.concat({s.bag,s.slot,item.itemID,item.link or "",s.count},"\031")
+                local stackKey=stackIdentity(item,s)
                 local id = table.concat({s.bag, s.slot, item.itemID, item.link or "", s.count, to or "",
                     r.route or "", reason, u and mailer.UpgradeIdentity(u) or "",
                     u and item.sharedRows[1].item.guid or ""}, "\031")
@@ -70,7 +74,31 @@ local function scan()
         if a.slot.bag ~= b.slot.bag then return a.slot.bag < b.slot.bag end
         return a.slot.slot < b.slot.slot
     end)
-    return list, bank, result.settings
+    return list, bank, result.settings, result
+end
+
+-- If advice changes between display and click, honor the reviewed choice
+-- only for the same ordinary stack and destination. Upgrade offers must
+-- still match the full identity, and a split or excluded stack is ineligible.
+local function unchangedSelection(old, result, bank)
+    if old.task=="upgrades" or (old.task=="bank" and old.to~=bank) then return end
+    for _,group in ipairs({result.mail, result.keep or {}}) do
+        for _,item in ipairs(group) do
+            local r=item.result
+            local ordinary=group==result.mail and r.route~="altUpgrade" and (r.to or bank)==old.to
+                and ((not r.to and old.task=="bank") or (old.task=="other" and r.route==old.item.result.route))
+            local revised=group==result.keep and r.shared and old.task=="bank" and not r.to and not r.held
+            if (ordinary or revised) and not r.altMailExcluded and item.itemID==old.item.itemID
+                and item.link==old.item.link then
+                for _,slot in ipairs(item.slots) do
+                    if stackIdentity(item,slot)==old.stackKey
+                        and (slot.itemGUID or slot.guid)==(old.slot.itemGUID or old.slot.guid) then
+                        return old
+                    end
+                end
+            end
+        end
+    end
 end
 
 local function review(rows)
@@ -131,12 +159,12 @@ local function send(useShownRecipients,upgradeApproval)
     if choosing then return end
     local draft, why = ns.ReadOutgoingDraft()
     if not draft then note=why; render(); return end
-    local fresh, bank, settings = scan()
+    local fresh, bank, settings, result = scan()
     local byID, parts, ordered = {}, {}, {}
     for _, row in ipairs(fresh) do byID[row.id] = row end
     for _, old in ipairs(preview) do
         if selected(old) then
-            local live = byID[old.id]
+            local live = byID[old.id] or unchangedSelection(old,result,bank)
             if not live then
                 review(fresh)
                 note = "A selected stack changed. Review the list before sending."
@@ -249,7 +277,7 @@ render = function()
     local canSend = ns.DaylightSendTab()
     local draftCount=0
     for index=1,ATTACHMENTS_MAX_SEND or 12 do if GetSendMailItem(index) then draftCount=draftCount+1 end end
-    frame.send.text:SetText(busy and "Stop" or (draftCount>0 and ("Send draft + "..count) or ("Send selected (" .. count .. ")")))
+    frame.send.text:SetText(busy and "Stop" or (draftCount>0 and count>0 and ("Send draft + "..count) or ("Send selected (" .. count .. ")")))
     local orderDraft = ns.Orders and ns.Orders.DraftActive() and not busy
     local upgradeView,alt=ns.UpgradeDraftTarget()
     if canSend and not busy and not orderDraft and ns.SyncUpgradeDraft then ns.SyncUpgradeDraft() end
@@ -258,6 +286,7 @@ render = function()
         (not upgradeView and ns.OutgoingBatchMessage and ns.OutgoingBatchMessage()) or
         (upgradeView and not alt and count>0 and "Multiple alts selected. Each gets a separate letter.") or
         (not canSend and "Open Send Mail to send selected stacks.") or
+        (draftCount>0 and count==0 and "Use Send in the mail window for the attached items.") or
         (#preview == 0 and waitingForAdvice and (not choosing or nTasks==0) and "Checking outgoing stacks…") or
         (choosing and (nTasks>0 and "Choose a mail task." or "No stacks to mail under your routing rules.")) or
         (#preview == 0 and (task and task~="all" and "No stacks left for this task." or "No stacks to mail under your routing rules.")) or

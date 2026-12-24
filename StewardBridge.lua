@@ -180,34 +180,13 @@ function ns.SharedItemAdvice(id,link,stack)
     end
     if bs.char.ignored[id] then return true,"Bag Steward: Keep" end
     if bs.char.banked and bs.char.banked[id] then return true,"" end
-    local row=exact(id,link,stack)
-    local staged=false
-    if not row and stack and stack.item then
-        for _,candidate in ipairs(stack.item.sharedRows or {}) do
-            local item=candidate.item
-            if item and item.id==id and item.link==link and item.bag==stack.bag and item.slot==stack.slot
-                and item.count==stack.count then row=candidate;staged=true;break end
-        end
-    end
+    local row=current
     if not row then return true,"Shared evaluation loading" end
-    if bs.ActiveEvaluator and bs.ActiveEvaluator()~="legacy" and bs.ItemTreeFacts
+    if bs.ActiveEvaluator and bs.ActiveEvaluator()=="itemtree" and bs.ItemTreeFacts
         and not bs.ItemTreeFacts(row.item) then return true,"Shared evaluation loading" end
     if row.split then return true,"Split this stack first" end
-    if staged and bs.ReadCarriedItems and bs.BuildSupplyContext and bs.EvaluateUsingProvider then
-        -- Recheck a staged stack against today's settings and remaining supplies.
-        -- Its synthetic location is used only for evaluation, never for an item action.
-        local carried=bs.ReadCarriedItems()
-        local target=bs.Copy(row.item);target.bag=999;target.slot=stack.slot
-        carried[#carried+1]=target
-        local context={}
-        for key,value in pairs(bs.context or {}) do
-            if key~="supplies" and key~="bankSurplus" then context[key]=value end
-        end
-        bs.BuildSupplyContext(carried,context)
-        row=bs.EvaluateUsingProvider(target,context,bs.db,target.supplyFacts)
-    end
-    -- A fresh inventory scan may change the row while mail is staged. Manual
-    -- releases and restores are honored directly; native send guards still run.
+    -- Only the outgoing preview asks for advice. An attached item no longer
+    -- occupies its old slot and must never be reconstructed as a new stack.
     if bs.char.releasedKeeps[id] and bs.EvaluateUsingProvider then
         row=bs.EvaluateUsingProvider(row.item,bs.context,bs.db)
     end
